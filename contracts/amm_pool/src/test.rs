@@ -909,3 +909,235 @@ fn test_math_unit_edge_cases() {
             .unwrap_or(ContractError::InvalidAmount))
     );
 }
+
+#[test]
+fn test_wrong_signer_cannot_authorize_admin_set_fee_rate() {
+    let ctx = setup_initialized();
+    let wrong_signer = Address::generate(&ctx.env);
+
+    // Authorizing an unrelated address instead of `ctx.admin` must fail authentication.
+    let res = ctx
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &wrong_signer,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "set_fee_rate",
+                args: (ctx.admin.clone(), 50u32).into_val(&ctx.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_fee_rate(&ctx.admin, &50);
+    assert!(res.is_err());
+    assert_eq!(ctx.pool.get_fee_rate(), DEFAULT_FEE_BPS);
+
+    // Positive control: authorizing the supplied `ctx.admin` succeeds.
+    ctx.pool
+        .mock_auths(&[MockAuth {
+            address: &ctx.admin,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "set_fee_rate",
+                args: (ctx.admin.clone(), 50u32).into_val(&ctx.env),
+                sub_invokes: &[],
+            },
+        }])
+        .set_fee_rate(&ctx.admin, &50);
+    assert_eq!(ctx.pool.get_fee_rate(), 50);
+}
+
+#[test]
+fn test_wrong_signer_cannot_authorize_add_liquidity() {
+    let ctx = setup_initialized();
+    let provider = Address::generate(&ctx.env);
+    let wrong_signer = Address::generate(&ctx.env);
+
+    ctx.token_a_admin.mint(&provider, &20_000);
+    ctx.token_b_admin.mint(&provider, &20_000);
+
+    // Authorizing `wrong_signer` instead of `provider` must fail authentication.
+    let res = ctx
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &wrong_signer,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "add_liquidity",
+                args: (
+                    provider.clone(),
+                    10_000i128,
+                    10_000i128,
+                    0i128,
+                    0i128,
+                    u32::MAX,
+                )
+                    .into_val(&ctx.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_add_liquidity(&provider, &10_000, &10_000, &0, &0, &u32::MAX);
+    assert!(res.is_err());
+    assert_eq!(ctx.pool.get_pool_info().lp_token_supply, 0);
+
+    // Positive control: authorizing the supplied `provider` (and token transfer sub-invokes) succeeds.
+    let minted = ctx
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &provider,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "add_liquidity",
+                args: (
+                    provider.clone(),
+                    10_000i128,
+                    10_000i128,
+                    0i128,
+                    0i128,
+                    u32::MAX,
+                )
+                    .into_val(&ctx.env),
+                sub_invokes: &[
+                    MockAuthInvoke {
+                        contract: &ctx.token_a_id,
+                        fn_name: "transfer",
+                        args: (provider.clone(), ctx.pool_id.clone(), 10_000i128)
+                            .into_val(&ctx.env),
+                        sub_invokes: &[],
+                    },
+                    MockAuthInvoke {
+                        contract: &ctx.token_b_id,
+                        fn_name: "transfer",
+                        args: (provider.clone(), ctx.pool_id.clone(), 10_000i128)
+                            .into_val(&ctx.env),
+                        sub_invokes: &[],
+                    },
+                ],
+            },
+        }])
+        .add_liquidity(&provider, &10_000, &10_000, &0, &0, &u32::MAX);
+    assert_eq!(minted, 9_000);
+}
+
+#[test]
+fn test_wrong_signer_cannot_authorize_remove_liquidity() {
+    let ctx = setup_initialized();
+    let provider = Address::generate(&ctx.env);
+    let wrong_signer = Address::generate(&ctx.env);
+
+    ctx.token_a_admin.mint(&provider, &20_000);
+    ctx.token_b_admin.mint(&provider, &20_000);
+    let minted = ctx
+        .pool
+        .add_liquidity(&provider, &10_000, &10_000, &0, &0, &u32::MAX);
+
+    let burn_shares = minted / 2;
+
+    // Authorizing `wrong_signer` instead of `provider` must fail authentication.
+    let res = ctx
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &wrong_signer,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "remove_liquidity",
+                args: (provider.clone(), burn_shares, 0i128, 0i128, u32::MAX).into_val(&ctx.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_remove_liquidity(&provider, &burn_shares, &0, &0, &u32::MAX);
+    assert!(res.is_err());
+    assert_eq!(
+        ctx.pool.get_liquidity_position(&provider).lp_token_balance,
+        minted
+    );
+
+    // Positive control: authorizing the supplied `provider` succeeds.
+    let (out_a, out_b) = ctx
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &provider,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "remove_liquidity",
+                args: (provider.clone(), burn_shares, 0i128, 0i128, u32::MAX).into_val(&ctx.env),
+                sub_invokes: &[],
+            },
+        }])
+        .remove_liquidity(&provider, &burn_shares, &0, &0, &u32::MAX);
+    assert!(out_a > 0 && out_b > 0);
+    assert_eq!(
+        ctx.pool.get_liquidity_position(&provider).lp_token_balance,
+        minted - burn_shares
+    );
+}
+
+#[test]
+fn test_wrong_signer_cannot_authorize_swap_exact_tokens_for_tokens() {
+    let ctx = setup_initialized();
+    let provider = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+    let wrong_signer = Address::generate(&ctx.env);
+
+    ctx.token_a_admin.mint(&provider, &100_000);
+    ctx.token_b_admin.mint(&provider, &100_000);
+    ctx.token_a_admin.mint(&trader, &10_000);
+    ctx.pool
+        .add_liquidity(&provider, &100_000, &100_000, &0, &0, &u32::MAX);
+
+    // Authorizing `wrong_signer` instead of `trader` must fail authentication.
+    let res = ctx
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &wrong_signer,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "swap_exact_tokens_for_tokens",
+                args: (
+                    trader.clone(),
+                    ctx.token_a_id.clone(),
+                    1_000i128,
+                    1i128,
+                    u32::MAX,
+                )
+                    .into_val(&ctx.env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_swap_exact_tokens_for_tokens(
+            &trader,
+            &ctx.token_a_id,
+            &1_000,
+            &1,
+            &u32::MAX,
+        );
+    assert!(res.is_err());
+    assert_eq!(ctx.token_b.balance(&trader), 0);
+
+    // Positive control: authorizing the supplied `trader` (and token transfer sub-invoke) succeeds.
+    let out = ctx
+        .pool
+        .mock_auths(&[MockAuth {
+            address: &trader,
+            invoke: &MockAuthInvoke {
+                contract: &ctx.pool_id,
+                fn_name: "swap_exact_tokens_for_tokens",
+                args: (
+                    trader.clone(),
+                    ctx.token_a_id.clone(),
+                    1_000i128,
+                    1i128,
+                    u32::MAX,
+                )
+                    .into_val(&ctx.env),
+                sub_invokes: &[MockAuthInvoke {
+                    contract: &ctx.token_a_id,
+                    fn_name: "transfer",
+                    args: (trader.clone(), ctx.pool_id.clone(), 1_000i128).into_val(&ctx.env),
+                    sub_invokes: &[],
+                }],
+            },
+        }])
+        .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &1, &u32::MAX);
+    assert!(out > 0);
+    assert_eq!(ctx.token_b.balance(&trader), out);
+}
