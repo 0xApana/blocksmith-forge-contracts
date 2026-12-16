@@ -3,6 +3,12 @@
 Crate: `amm_pool` (`contracts/amm_pool`)  
 SDK: `soroban-sdk = "=21.7.7"`
 
+## Amount Units & Decimal Convention
+
+All `i128` amount arguments and return values across `amm_pool` represent **raw token units** (each token's smallest indivisible base unit, transferred directly via Soroban `TokenClient`). The contract does **not** read, store, verify, or normalize token decimals, nor does it perform oracle pricing. Callers must scale human-readable values by each token's decimal convention off-chain before calling entrypoints and when formatting returned amounts.
+
+For example, if a token uses `7` decimals ($1 \text{ token} = 10^7 \text{ raw units}$), `100.5` tokens is represented off-chain as `1_005_000_000` raw units (`100.5 * 10^7`). If a paired token uses `6` decimals ($1 \text{ token} = 10^6 \text{ raw units}$), `100.5` tokens is represented off-chain as `100_500_000` raw units (`100.5 * 10^6`).
+
 ## Entrypoints
 
 All mutation methods require authorization from the supplied actor/admin address. Deadlines are inclusive: a call is valid when the current ledger sequence is equal to the supplied deadline and expires when the current sequence is greater.
@@ -20,34 +26,3 @@ All mutation methods require authorization from the supplied actor/admin address
 
 ```text
 add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline)
-```
-
-Transfers no more than the requested amounts, using the current reserve ratio. The computed deposit must meet both minimums. On first deposit the supply is `floor(sqrt(amount_a * amount_b))`, of which 1,000 shares are permanently locked. Subsequent required counterpart input rounds up; minted LP shares round down.
-
-### `remove_liquidity`
-
-```text
-remove_liquidity(provider, lp_token_amount, amount_a_min, amount_b_min, deadline)
-```
-
-Burns the specified LP shares and returns the proportional reserves rounded down. Both outputs must meet their minimums. Withdrawals remain enabled while paused.
-
-### `swap_exact_tokens_for_tokens`
-
-```text
-swap_exact_tokens_for_tokens(trader, token_in, amount_in, amount_out_min, deadline)
-```
-
-Swaps exact input and requires the output to meet `amount_out_min`. Output rounds down. The fee is 30 bps by default and capped at 1,000 bps; fees remain in the reserves.
-
-## Storage, events, and code upgrades
-
-Pool configuration and reserves use instance storage. Each active LP position uses a persistent entry with TTL extension and is removed on full exit. Mutating entrypoints extend instance TTL. Successful state transitions emit Soroban events for initialization, fee updates, admin transfer, pause state, liquidity, and swaps.
-
-The contract exposes no Wasm-upgrade entrypoint and contains no admin-controlled upgrade mechanism. Who controls any deployment-level upgrade authority is not established by this source and must be confirmed for a deployed instance (`TODO`).
-
-## Errors
-
-The contract returns `ContractError` values: `AlreadyInitialized`, `NotInitialized`, `NotAuthorized`, `AdminNotSet`, `InvalidFeeRate`, `InvalidAmount`, `InvalidTokenPair`, `InvalidToken`, `InsufficientLpBalance`, `NoLiquidityPosition`, `SlippageExceeded`, `ArithmeticOverflow`, `DivisionByZero`, `InvalidReserve`, `InvalidPoolRatio`, `InsufficientLiquidity`, `InvalidOutput`, `AmountOutTooSmall`, `Reentrancy`, `DeadlineExpired`, `Paused`, and `PendingAdminNotSet`.
-
-Exact numeric values and error meanings are maintained in [`errors.rs`](../contracts/amm_pool/src/errors.rs).
