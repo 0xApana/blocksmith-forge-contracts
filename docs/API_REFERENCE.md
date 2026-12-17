@@ -3,6 +3,12 @@
 Crate: `amm_pool` (`contracts/amm_pool`)  
 SDK: `soroban-sdk = "=21.7.7"`
 
+## Amount Units & Decimal Convention
+
+All `i128` amount arguments and return values across `amm_pool` represent **raw token units** (each token's smallest indivisible base unit, transferred directly via Soroban `TokenClient`). The contract does **not** read, store, verify, or normalize token decimals, nor does it perform oracle pricing. Callers must scale human-readable values by each token's decimal convention off-chain before calling entrypoints and when formatting returned amounts.
+
+For example, if a token uses `7` decimals ($1 \text{ token} = 10^7 \text{ raw units}$), `100.5` tokens is represented off-chain as `1_005_000_000` raw units (`100.5 * 10^7`). If a paired token uses `6` decimals ($1 \text{ token} = 10^6 \text{ raw units}$), `100.5` tokens is represented off-chain as `100_500_000` raw units (`100.5 * 10^6`).
+
 ## Entrypoints
 
 All mutation methods require authorization from the supplied actor/admin address. Deadlines are inclusive: a call is valid when the current ledger sequence is equal to the supplied deadline and expires when the current sequence is greater.
@@ -20,62 +26,4 @@ All mutation methods require authorization from the supplied actor/admin address
 
 ```text
 add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline)
-```
 
-Transfers no more than the requested amounts, using the current reserve ratio. The computed deposit must meet both minimums. On first deposit the supply is `floor(sqrt(amount_a * amount_b))`, of which 1,000 shares are permanently locked. Subsequent required counterpart input rounds up; minted LP shares round down.
-
-### `remove_liquidity`
-
-```text
-remove_liquidity(provider, lp_token_amount, amount_a_min, amount_b_min, deadline)
-```
-
-Burns the specified LP shares and returns the proportional reserves rounded down. Both outputs must meet their minimums. Withdrawals remain enabled while paused.
-
-### `swap_exact_tokens_for_tokens`
-
-```text
-swap_exact_tokens_for_tokens(trader, token_in, amount_in, amount_out_min, deadline)
-```
-
-Swaps exact input and requires the output to meet `amount_out_min`. Output rounds down. The fee is 30 bps by default and capped at 1,000 bps; fees remain in the reserves.
-
-## Storage, events, and code upgrades
-
-Pool configuration and reserves use instance storage. Each active LP position uses a persistent entry with TTL extension and is removed on full exit. Mutating entrypoints extend instance TTL. Successful state transitions emit Soroban events for initialization, fee updates, admin transfer, pause state, liquidity, and swaps.
-
-The contract exposes no Wasm-upgrade entrypoint and contains no admin-controlled upgrade mechanism. Who controls any deployment-level upgrade authority is not established by this source and must be confirmed for a deployed instance (`TODO`).
-
-## Errors
-
-The contract returns `ContractError` values: `AlreadyInitialized`, `NotInitialized`, `NotAuthorized`, `AdminNotSet`, `InvalidFeeRate`, `InvalidAmount`, `InvalidTokenPair`, `InvalidToken`, `InsufficientLpBalance`, `NoLiquidityPosition`, `SlippageExceeded`, `ArithmeticOverflow`, `DivisionByZero`, `InvalidReserve`, `InvalidPoolRatio`, `InsufficientLiquidity`, `InvalidOutput`, `AmountOutTooSmall`, `Reentrancy`, `DeadlineExpired`, `Paused`, and `PendingAdminNotSet`.
-
-Exact numeric values and error meanings are maintained in [`errors.rs`](../contracts/amm_pool/src/errors.rs).
-
-## Query Responses & Default Values
-
-The read-only query entrypoints `get_pool_info()` and `get_liquidity_position(provider)` return structured contract types defined in [`types.rs`](../contracts/amm_pool/src/types.rs).
-
-### `get_pool_info() -> PoolInfo`
-
-Returns the current pool configuration and reserve state from instance storage. Fails with `ContractError::NotInitialized` if the pool has not been initialized.
-
-| Field | Rust Type | Description |
-| :--- | :--- | :--- |
-| `token_a` | `Address` | Contract address of the first pool token (`token_a`). |
-| `token_b` | `Address` | Contract address of the second pool token (`token_b`). |
-| `reserve_a` | `i128` | Current pool reserve balance of `token_a` in raw token units. |
-| `reserve_b` | `i128` | Current pool reserve balance of `token_b` in raw token units. |
-| `total_liquidity` | `i128` | Aggregate liquidity accounting value tracked across the pool. |
-| `lp_token_supply` | `i128` | Total minted LP share supply in raw LP share units (includes the 1,000 permanently locked shares after initial deposit). |
-
----
-
-### `get_liquidity_position(provider: Address) -> LiquidityPosition`
-
-Returns the liquidity position stored for `provider`. If `provider` has no stored persistent entry (for example, before depositing or after a full withdrawal that prunes their entry), `read_position_or_default` in [`storage.rs`](../contracts/amm_pool/src/storage.rs) synthesizes and returns a zeroed `LiquidityPosition` without creating or modifying persistent storage.
-
-| Field | Rust Type | Description |
-| :--- | :--- | :--- |
-| `amount` | `i128` | Tracked position liquidity amount (`0` when no position is stored). |
-| `lp_token_balance` | `i128` | Current LP share balance held by `provider` in raw LP share units (`0` when no position is stored). |
