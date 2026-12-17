@@ -26,3 +26,4 @@ All mutation methods require authorization from the supplied actor/admin address
 
 ```text
 add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline)
+

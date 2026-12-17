@@ -1,6 +1,40 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/deploy-testnet.sh [--help | -h]
+
+Purpose:
+  Build and deploy the amm_pool contract to Stellar Testnet (or reuse an existing
+  contract ID) and optionally initialize the pool on-chain.
+
+Required Environment Variables:
+  None (uses defaults unless initializing a pool).
+
+Optional Environment Variables (with defaults):
+  STELLAR_NETWORK     Target Stellar network name (default: testnet)
+  STELLAR_ACCOUNT     Stellar CLI identity / source account alias (default: deployer)
+  POOL_CONTRACT_ID    Existing pool contract ID to reuse instead of deploying a new one
+  INITIALIZE_POOL     Set to "true" to explicitly initialize an existing pool (default: false)
+  TOKEN_A_ADDRESS     Contract address of token_a (required for pool initialization)
+  TOKEN_B_ADDRESS     Contract address of token_b (required for pool initialization)
+  ADMIN_ADDRESS       Pool administrator address (required for pool initialization)
+
+Make / Just Target:
+  make deploy-testnet   (or: just deploy-testnet)
+EOF
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+  esac
+done
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
