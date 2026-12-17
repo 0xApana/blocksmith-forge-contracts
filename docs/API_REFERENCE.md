@@ -51,3 +51,31 @@ The contract exposes no Wasm-upgrade entrypoint and contains no admin-controlled
 The contract returns `ContractError` values: `AlreadyInitialized`, `NotInitialized`, `NotAuthorized`, `AdminNotSet`, `InvalidFeeRate`, `InvalidAmount`, `InvalidTokenPair`, `InvalidToken`, `InsufficientLpBalance`, `NoLiquidityPosition`, `SlippageExceeded`, `ArithmeticOverflow`, `DivisionByZero`, `InvalidReserve`, `InvalidPoolRatio`, `InsufficientLiquidity`, `InvalidOutput`, `AmountOutTooSmall`, `Reentrancy`, `DeadlineExpired`, `Paused`, and `PendingAdminNotSet`.
 
 Exact numeric values and error meanings are maintained in [`errors.rs`](../contracts/amm_pool/src/errors.rs).
+
+## Query Responses & Default Values
+
+The read-only query entrypoints `get_pool_info()` and `get_liquidity_position(provider)` return structured contract types defined in [`types.rs`](../contracts/amm_pool/src/types.rs).
+
+### `get_pool_info() -> PoolInfo`
+
+Returns the current pool configuration and reserve state from instance storage. Fails with `ContractError::NotInitialized` if the pool has not been initialized.
+
+| Field | Rust Type | Description |
+| :--- | :--- | :--- |
+| `token_a` | `Address` | Contract address of the first pool token (`token_a`). |
+| `token_b` | `Address` | Contract address of the second pool token (`token_b`). |
+| `reserve_a` | `i128` | Current pool reserve balance of `token_a` in raw token units. |
+| `reserve_b` | `i128` | Current pool reserve balance of `token_b` in raw token units. |
+| `total_liquidity` | `i128` | Aggregate liquidity accounting value tracked across the pool. |
+| `lp_token_supply` | `i128` | Total minted LP share supply in raw LP share units (includes the 1,000 permanently locked shares after initial deposit). |
+
+---
+
+### `get_liquidity_position(provider: Address) -> LiquidityPosition`
+
+Returns the liquidity position stored for `provider`. If `provider` has no stored persistent entry (for example, before depositing or after a full withdrawal that prunes their entry), `read_position_or_default` in [`storage.rs`](../contracts/amm_pool/src/storage.rs) synthesizes and returns a zeroed `LiquidityPosition` without creating or modifying persistent storage.
+
+| Field | Rust Type | Description |
+| :--- | :--- | :--- |
+| `amount` | `i128` | Tracked position liquidity amount (`0` when no position is stored). |
+| `lp_token_balance` | `i128` | Current LP share balance held by `provider` in raw LP share units (`0` when no position is stored). |
