@@ -145,7 +145,6 @@ fields, independent rebuild verification steps, and expected limitations.
 
 - [Architecture](ARCHITECTURE.md)
 - [Contract API Reference](docs/API_REFERENCE.md)
-- [Deployment Provenance & Verification](docs/DEPLOYMENT_PROVENANCE.md)
 - [Benchmarks and measurement TODOs](docs/BENCHMARKS.md)
 - [Security Policy & Threat Model](SECURITY.md)
 - [Internal Review (not an audit)](AUDIT.md)

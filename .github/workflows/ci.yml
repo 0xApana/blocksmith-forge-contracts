@@ -47,6 +47,9 @@ jobs:
   build:
     name: Build Wasm
     runs-on: ubuntu-latest
+    env:
+      WASM_PATH: target/wasm32-unknown-unknown/release/amm_pool.wasm
+      WASM_SIZE_BUDGET_BYTES: 65536
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -54,8 +57,32 @@ jobs:
           target: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --target wasm32-unknown-unknown --release --locked
-      - name: Verify Wasm artifact
-        run: ls -lh target/wasm32-unknown-unknown/release/amm_pool.wasm
+      - name: Check Wasm size budget
+        run: |
+          if [ ! -f "$WASM_PATH" ]; then
+            echo "::error::Wasm artifact not found at $WASM_PATH"
+            exit 1
+          fi
+          ACTUAL_BYTES=$(wc -c < "$WASM_PATH" | tr -d ' ')
+          HEADROOM_BYTES=$((WASM_SIZE_BUDGET_BYTES - ACTUAL_BYTES))
+          PCT=$((ACTUAL_BYTES * 100 / WASM_SIZE_BUDGET_BYTES))
+          ls -lh "$WASM_PATH"
+          echo "Wasm size: ${ACTUAL_BYTES} bytes / ${WASM_SIZE_BUDGET_BYTES} bytes (${PCT}% of budget, ${HEADROOM_BYTES} bytes remaining)"
+          {
+            echo "### Wasm Size Budget"
+            echo ""
+            echo "| Artifact | Size (bytes) | Budget (bytes) | Utilization | Status |"
+            echo "| --- | ---: | ---: | ---: | --- |"
+            if [ "$ACTUAL_BYTES" -gt "$WASM_SIZE_BUDGET_BYTES" ]; then
+              echo "| \`amm_pool.wasm\` | ${ACTUAL_BYTES} | ${WASM_SIZE_BUDGET_BYTES} | ${PCT}% | Exceeded |"
+            else
+              echo "| \`amm_pool.wasm\` | ${ACTUAL_BYTES} | ${WASM_SIZE_BUDGET_BYTES} | ${PCT}% | Within budget |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ACTUAL_BYTES" -gt "$WASM_SIZE_BUDGET_BYTES" ]; then
+            echo "::error::Wasm artifact (${ACTUAL_BYTES} bytes) exceeds size budget (${WASM_SIZE_BUDGET_BYTES} bytes)"
+            exit 1
+          fi
 
   coverage:
     name: Coverage

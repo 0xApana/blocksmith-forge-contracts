@@ -253,3 +253,76 @@ fn test_property_fuzz_invariants_across_random_operations() {
         assert_eq!(cur_total_b, total_b);
     }
 }
+
+#[test]
+fn test_architecture_worked_numeric_example() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let admin = Address::generate(&env);
+    let issuer = Address::generate(&env);
+    let lp1 = Address::generate(&env);
+    let lp2 = Address::generate(&env);
+    let trader = Address::generate(&env);
+
+    let token_a_id = env
+        .register_stellar_asset_contract_v2(issuer.clone())
+        .address();
+    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
+    let token_a = TokenClient::new(&env, &token_a_id);
+    let token_b = TokenClient::new(&env, &token_b_id);
+    let sac_a = StellarAssetClient::new(&env, &token_a_id);
+    let sac_b = StellarAssetClient::new(&env, &token_b_id);
+
+    let pool_id = env.register_contract(None, AMMPool);
+    let pool = AMMPoolClient::new(&env, &pool_id);
+
+    sac_a.mint(&lp1, &10_000);
+    sac_b.mint(&lp1, &40_000);
+    sac_a.mint(&lp2, &5_000);
+    sac_b.mint(&lp2, &25_000);
+    sac_a.mint(&trader, &1_000);
+
+    pool.initialize(&token_a_id, &token_b_id, &admin);
+    assert_eq!(pool.get_fee_rate(), 30);
+
+    // Step 1: First deposit (locks 1_000 MINIMUM_LIQUIDITY out of 20_000).
+    let lp1_shares = pool.add_liquidity(&lp1, &10_000, &40_000, &0, &0, &u32::MAX);
+    assert_eq!(lp1_shares, 19_000);
+    let info1 = pool.get_pool_info();
+    assert_eq!(info1.reserve_a, 10_000);
+    assert_eq!(info1.reserve_b, 40_000);
+    assert_eq!(info1.lp_token_supply, 20_000);
+
+    // Step 2: Second deposit, ratio-matched (5_000 A and 20_000 B transferred; 5_000 B untouched).
+    let lp2_shares = pool.add_liquidity(&lp2, &5_000, &25_000, &0, &0, &u32::MAX);
+    assert_eq!(lp2_shares, 10_000);
+    assert_eq!(token_b.balance(&lp2), 5_000);
+    let info2 = pool.get_pool_info();
+    assert_eq!(info2.reserve_a, 15_000);
+    assert_eq!(info2.reserve_b, 60_000);
+    assert_eq!(info2.lp_token_supply, 30_000);
+
+    // Step 3: Swap 1_000 A -> B with 30 bps fee (rounds down from 3_739.451... to 3_739).
+    let amount_out =
+        pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
+    assert_eq!(amount_out, 3_739);
+    assert_eq!(token_b.balance(&trader), 3_739);
+    let info3 = pool.get_pool_info();
+    assert_eq!(info3.reserve_a, 16_000);
+    assert_eq!(info3.reserve_b, 56_261);
+    assert_eq!(info3.lp_token_supply, 30_000);
+    assert_eq!(info3.reserve_a * info3.reserve_b, 900_176_000);
+
+    // Step 4: LP2 partially withdraws 5_000 shares (both payouts round down).
+    let (withdrawn_a, withdrawn_b) = pool.remove_liquidity(&lp2, &5_000, &0, &0, &u32::MAX);
+    assert_eq!(withdrawn_a, 2_666);
+    assert_eq!(withdrawn_b, 9_376);
+    let info4 = pool.get_pool_info();
+    assert_eq!(info4.reserve_a, 13_334);
+    assert_eq!(info4.reserve_b, 46_885);
+    assert_eq!(info4.lp_token_supply, 25_000);
+    assert_eq!(pool.get_liquidity_position(&lp2).lp_token_balance, 5_000);
+    assert_eq!(token_a.balance(&pool_id), info4.reserve_a);
+    assert_eq!(token_b.balance(&pool_id), info4.reserve_b);
+}
