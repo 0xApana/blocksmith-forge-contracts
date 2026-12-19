@@ -106,8 +106,10 @@ stellar contract invoke --id "$POOL_CONTRACT_ID" --source deployer --network tes
 ./scripts/interact-testnet.sh
 ```
 
-See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) for exact arguments and [scripts/interact-testnet.sh](scripts/interact-testnet.sh) for the CLI sequence. Use a near-term ledger deadline; the `TODO` values must be supplied by the deployer. Contract IDs and transaction hashes remain `TODO` until deployment. The
-canonical address record is [deployments.json](deployments.json).
+See [docs/API_REFERENCE.md](docs/API_REFERENCE.md) for exact arguments and [scripts/interact-testnet.sh](scripts/interact-testnet.sh) for the CLI sequence. Use a near-term ledger deadline; the `TODO` values must be supplied by the deployer. Contract IDs, transaction hashes, and provenance fields remain `TODO` until deployment. The
+canonical address and provenance record is [deployments.json](deployments.json); see
+[docs/DEPLOYMENT_PROVENANCE.md](docs/DEPLOYMENT_PROVENANCE.md) for the provenance
+fields, independent rebuild verification steps, and expected limitations.
 
 ## Deployed Testnet Contract Addresses
 
@@ -143,7 +145,6 @@ canonical address record is [deployments.json](deployments.json).
 
 - [Architecture](ARCHITECTURE.md)
 - [Contract API Reference](docs/API_REFERENCE.md)
-- [Contributor Glossary](docs/GLOSSARY.md)
 - [Benchmarks and measurement TODOs](docs/BENCHMARKS.md)
 - [Security Policy & Threat Model](SECURITY.md)
 - [Internal Review (not an audit)](AUDIT.md)
