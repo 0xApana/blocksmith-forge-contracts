@@ -76,6 +76,8 @@ def parse_file(path):
 def load_all():
     issues, seen = [], set()
     for path in sorted(BACKLOG.glob("*.md")):
+        if path.name.lower() == "readme.md":
+            continue
         meta = parse_file(path)
         if meta["id"] in seen:
             raise ValueError(f"duplicate id {meta['id']} in {path.name}")
