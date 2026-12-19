@@ -1,0 +1,36 @@
+name: Sync backlog issues
+
+# Creates issues from issues/backlog/*.md. Create-only: existing issues are never
+# edited, so contributor changes are preserved. Runs a dry run unless "apply" is on.
+on:
+  workflow_dispatch:
+    inputs:
+      wave:
+        description: "Only this wave number (leave empty for all)"
+        required: false
+        default: ""
+      apply:
+        description: "Actually create the issues (off = dry run)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  sync:
+    name: Sync issues
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WAVE: ${{ inputs.wave }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          args=()
+          if [ -n "$WAVE" ]; then args+=(--wave "$WAVE"); fi
+          if [ "$APPLY" = "true" ]; then args+=(--apply); fi
+          python3 scripts/sync-issues.py "${args[@]}"
