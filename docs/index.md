@@ -7,6 +7,7 @@ title: Blocksmith Forge Contracts
 Soroban constant-product AMM documentation.
 
 - [Contract API reference](./API_REFERENCE.html)
+- [Deployment provenance and verification](./DEPLOYMENT_PROVENANCE.html)
 - [Architecture](https://github.com/blocksmith-forge/blocksmith-forge-contracts/blob/main/ARCHITECTURE.md)
 - [Benchmarks](./BENCHMARKS.html)
 - [Security policy and threat model](https://github.com/blocksmith-forge/blocksmith-forge-contracts/blob/main/SECURITY.md)
