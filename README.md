@@ -143,6 +143,7 @@ canonical address record is [deployments.json](deployments.json).
 
 - [Architecture](ARCHITECTURE.md)
 - [Contract API Reference](docs/API_REFERENCE.md)
+- [Contributor Glossary](docs/GLOSSARY.md)
 - [Benchmarks and measurement TODOs](docs/BENCHMARKS.md)
 - [Security Policy & Threat Model](SECURITY.md)
 - [Internal Review (not an audit)](AUDIT.md)
