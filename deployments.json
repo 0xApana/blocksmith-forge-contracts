@@ -10,5 +10,12 @@
   },
   "deployer": "TODO",
   "deployed_at": "TODO",
+  "provenance": {
+    "source_commit": "TODO",
+    "rust_toolchain": "TODO",
+    "build_command": "TODO",
+    "wasm_artifact": "TODO",
+    "wasm_sha256": "TODO"
+  },
   "notes": "Populate only after a successful, independently verified deployment."
 }

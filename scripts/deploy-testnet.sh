@@ -41,13 +41,44 @@ cd "$ROOT_DIR"
 STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
 STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
 WASM_PATH="target/wasm32-unknown-unknown/release/amm_pool.wasm"
-deploy_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$STELLAR_ACCOUNT" | sha256sum | cut -d ' ' -f1)"
-POOL_ID_FILE="target/pool-${deploy_key}.id"
+BUILD_COMMAND="cargo build --target wasm32-unknown-unknown --release --locked"
 
 fail() {
   printf 'Error: %s\n' "$1" >&2
   exit 1
 }
+
+sha256_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | cut -d ' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | cut -d ' ' -f1
+  else
+    fail "Neither 'sha256sum' nor 'shasum' was found."
+  fi
+}
+
+sha256_file() {
+  local file_path="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file_path" | cut -d ' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$file_path" | cut -d ' ' -f1
+  else
+    fail "Neither 'sha256sum' nor 'shasum' was found."
+  fi
+}
+
+json_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '%s' "$value"
+}
+
+deploy_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$STELLAR_ACCOUNT" | sha256_stdin)"
+POOL_ID_FILE="target/pool-${deploy_key}.id"
+PROVENANCE_FILE="target/pool-${deploy_key}.provenance.json"
 
 command -v stellar >/dev/null 2>&1 || fail "'stellar' CLI not found; install stellar-cli first."
 
@@ -62,6 +93,25 @@ else
   cargo build --target wasm32-unknown-unknown --release --locked
   [[ -f "$WASM_PATH" ]] || fail "Wasm artifact not found at $WASM_PATH"
 
+  wasm_sha256="$(sha256_file "$WASM_PATH")"
+  [[ -n "$wasm_sha256" ]] || fail "Failed to compute SHA-256 hash of $WASM_PATH"
+
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    source_commit="$(git rev-parse HEAD)"
+    if [[ -n "$(git status --porcelain)" ]]; then
+      source_commit="${source_commit}-dirty"
+      printf 'Warning: working tree has uncommitted changes; build is not reproducible from commit alone.\n' >&2
+    fi
+  else
+    source_commit="unknown"
+  fi
+
+  if command -v rustc >/dev/null 2>&1; then
+    rust_toolchain="$(rustc --version)"
+  else
+    rust_toolchain="unknown"
+  fi
+
   pool_id="$(stellar contract deploy \
     --wasm "$WASM_PATH" \
     --source "$STELLAR_ACCOUNT" \
@@ -69,13 +119,35 @@ else
   [[ -n "$pool_id" ]] || fail "Deployment returned an empty contract ID."
   mkdir -p "$(dirname "$POOL_ID_FILE")"
   printf '%s\n' "$pool_id" > "$POOL_ID_FILE"
+
+  cat > "$PROVENANCE_FILE" <<EOF
+{
+  "network": "$(json_escape "$STELLAR_NETWORK")",
+  "contract_address": "$(json_escape "$pool_id")",
+  "provenance": {
+    "source_commit": "$(json_escape "$source_commit")",
+    "rust_toolchain": "$(json_escape "$rust_toolchain")",
+    "build_command": "$(json_escape "$BUILD_COMMAND")",
+    "wasm_artifact": "$(json_escape "$WASM_PATH")",
+    "wasm_sha256": "$(json_escape "$wasm_sha256")"
+  }
+}
+EOF
   created=true
 fi
 
 printf 'Pool contract ID: %s\n' "$pool_id"
+if [[ "$created" == true ]]; then
+  printf 'Provenance source commit: %s\n' "$source_commit"
+  printf 'Provenance Rust toolchain: %s\n' "$rust_toolchain"
+  printf 'Provenance build command: %s\n' "$BUILD_COMMAND"
+  printf 'Provenance Wasm artifact: %s\n' "$WASM_PATH"
+  printf 'Provenance Wasm SHA-256: %s\n' "$wasm_sha256"
+  printf 'Provenance record written to: %s\n' "$PROVENANCE_FILE"
+fi
 
 mkdir -p target
-pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256sum | cut -d ' ' -f1)"
+pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256_stdin)"
 INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
 if [[ "$created" == true || "${INITIALIZE_POOL:-false}" == true ]]; then
   if [[ -f "$INITIALIZED_FILE" ]]; then
