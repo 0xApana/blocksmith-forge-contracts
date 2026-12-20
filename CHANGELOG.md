@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cargo deny policy and weekly Dependabot updates for Cargo and GitHub Actions.
 - Repeat-safe, environment-configured Testnet scripts and refreshed security/release documentation.
 - Added nightly CI, CodeQL, release-please, stale issue handling, PR labeling, and CODEOWNERS.
+- Adversarial first-depositor share-inflation scenario tests (price pushed by swaps, and a direct token transfer to the pool) with exact asserted outcomes.
 - Added a Testnet demo wrapper, generated benchmark documentation, deployment TODO manifest, roadmap, support guide, Pages workflow, and issue drafts.
 
 ## [0.1.0] - TODO (release date)
