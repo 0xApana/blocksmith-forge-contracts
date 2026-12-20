@@ -38,16 +38,26 @@ done
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
-STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
-WASM_PATH="target/wasm32-unknown-unknown/release/amm_pool.wasm"
-deploy_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$STELLAR_ACCOUNT" | sha256sum | cut -d ' ' -f1)"
-POOL_ID_FILE="target/pool-${deploy_key}.id"
-
 fail() {
   printf 'Error: %s\n' "$1" >&2
   exit 1
 }
+
+sha256_hex() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | cut -d ' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | cut -d ' ' -f1
+  else
+    fail "Neither 'sha256sum' nor 'shasum' found."
+  fi
+}
+
+STELLAR_NETWORK="${STELLAR_NETWORK:-testnet}"
+STELLAR_ACCOUNT="${STELLAR_ACCOUNT:-deployer}"
+WASM_PATH="target/wasm32-unknown-unknown/release/amm_pool.wasm"
+deploy_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$STELLAR_ACCOUNT" | sha256_hex)"
+POOL_ID_FILE="target/pool-${deploy_key}.id"
 
 command -v stellar >/dev/null 2>&1 || fail "'stellar' CLI not found; install stellar-cli first."
 
@@ -75,7 +85,7 @@ fi
 printf 'Pool contract ID: %s\n' "$pool_id"
 
 mkdir -p target
-pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256sum | cut -d ' ' -f1)"
+pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$pool_id" | sha256_hex)"
 INITIALIZED_FILE="target/testnet-pool-${pool_key}.initialized"
 if [[ "$created" == true || "${INITIALIZE_POOL:-false}" == true ]]; then
   if [[ -f "$INITIALIZED_FILE" ]]; then

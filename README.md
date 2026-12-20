@@ -144,6 +144,7 @@ canonical address record is [deployments.json](deployments.json).
 - [Architecture](ARCHITECTURE.md)
 - [Contract API Reference](docs/API_REFERENCE.md)
 - [Benchmarks and measurement TODOs](docs/BENCHMARKS.md)
+- [Windows Setup Guide](docs/WINDOWS.md)
 - [Security Policy & Threat Model](SECURITY.md)
 - [Internal Review (not an audit)](AUDIT.md)
 - [Contributing Guide](CONTRIBUTING.md)
