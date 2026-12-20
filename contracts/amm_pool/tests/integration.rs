@@ -377,8 +377,7 @@ fn test_direct_token_transfer_does_not_change_pool_accounting() {
     );
 
     // Swap quote/output is based on tracked reserves, not the inflated token balance.
-    let amount_out =
-        pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
+    let amount_out = pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
     assert_eq!(amount_out, 906);
     let info_after_swap = pool.get_pool_info();
     assert_eq!(info_after_swap.reserve_a, 11_000);
@@ -397,8 +396,5 @@ fn test_direct_token_transfer_does_not_change_pool_accounting() {
     assert_eq!(info_after_withdraw.lp_token_supply, 1_000);
     assert_eq!(token_a.balance(&pool_id), 1_600);
     assert_eq!(token_b.balance(&pool_id), 910);
-    assert_eq!(
-        pool.get_liquidity_position(&lp).lp_token_balance,
-        0
-    );
+    assert_eq!(pool.get_liquidity_position(&lp).lp_token_balance, 0);
 }
