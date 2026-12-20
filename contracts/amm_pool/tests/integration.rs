@@ -121,8 +121,31 @@ fn test_add_then_remove_never_returns_more_than_deposited() {
     assert_eq!(token_b.balance(&pool_id), pool.get_pool_info().reserve_b);
 }
 
-#[test]
-fn test_property_fuzz_invariants_across_random_operations() {
+const DEFAULT_FUZZ_SEEDS: &[u64] = &[
+    0x5EED_CAFE_BABE_1234,
+    0xDEAD_BEEF_1234_5678,
+    0x0123_4567_89AB_CDEF,
+    0xFACE_B00C_9876_5432,
+    0xC0FF_EE00_1337_BEEF,
+];
+const DEFAULT_FUZZ_ITERATIONS: usize = 200;
+
+fn parse_fuzz_seed(raw: &str) -> u64 {
+    let cleaned = raw.trim().replace('_', "");
+    if let Some(hex) = cleaned
+        .strip_prefix("0x")
+        .or_else(|| cleaned.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16)
+            .unwrap_or_else(|e| panic!("invalid hex AMM_FUZZ_SEED '{raw}': {e}"))
+    } else {
+        cleaned
+            .parse::<u64>()
+            .unwrap_or_else(|e| panic!("invalid AMM_FUZZ_SEED '{raw}': {e}"))
+    }
+}
+
+fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -159,7 +182,7 @@ fn test_property_fuzz_invariants_across_random_operations() {
     pool.add_liquidity(&actors[0], &500_000, &500_000, &0, &0, &u32::MAX);
 
     // Deterministic SplitMix64 PRNG for repeatable fuzz-style invariant verification.
-    let mut seed: u64 = 0x5EED_CAFE_BABE_1234;
+    let mut seed: u64 = initial_seed;
     let mut next_u64 = || -> u64 {
         seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = seed;
@@ -168,7 +191,7 @@ fn test_property_fuzz_invariants_across_random_operations() {
         z ^ (z >> 31)
     };
 
-    for step in 0..200 {
+    for step in 0..iterations {
         env.budget().reset_default();
         let actor = &actors[(next_u64() as usize) % actors.len()];
         let op = next_u64() % 10;
@@ -203,7 +226,7 @@ fn test_property_fuzz_invariants_across_random_operations() {
                             (info_after.reserve_a as u128) * (info_after.reserve_b as u128);
                         assert!(
                             k_after >= k_before,
-                            "k invariant violated at step {step}: {k_after} < {k_before}"
+                            "k invariant violated for seed 0x{initial_seed:016X} at step {step}: {k_after} < {k_before}"
                         );
                     }
                 }
@@ -235,22 +258,75 @@ fn test_property_fuzz_invariants_across_random_operations() {
         // Global invariants checked after every single operation:
         env.budget().reset_unlimited();
         let info = pool.get_pool_info();
-        assert!(info.reserve_a > 0 && info.reserve_b > 0);
-        assert_eq!(token_a.balance(&pool_id), info.reserve_a);
-        assert_eq!(token_b.balance(&pool_id), info.reserve_b);
+        assert!(
+            info.reserve_a > 0 && info.reserve_b > 0,
+            "reserve invariant violated for seed 0x{initial_seed:016X} at step {step}"
+        );
+        assert_eq!(
+            token_a.balance(&pool_id),
+            info.reserve_a,
+            "token A balance mismatch for seed 0x{initial_seed:016X} at step {step}"
+        );
+        assert_eq!(
+            token_b.balance(&pool_id),
+            info.reserve_b,
+            "token B balance mismatch for seed 0x{initial_seed:016X} at step {step}"
+        );
 
         let sum_lp: i128 = actors
             .iter()
             .map(|a| pool.get_liquidity_position(a).lp_token_balance)
             .sum();
-        assert_eq!(sum_lp + 1_000, info.lp_token_supply);
+        assert_eq!(
+            sum_lp + 1_000,
+            info.lp_token_supply,
+            "LP supply mismatch for seed 0x{initial_seed:016X} at step {step}"
+        );
 
         let cur_total_a: i128 =
             actors.iter().map(|a| token_a.balance(a)).sum::<i128>() + token_a.balance(&pool_id);
         let cur_total_b: i128 =
             actors.iter().map(|a| token_b.balance(a)).sum::<i128>() + token_b.balance(&pool_id);
-        assert_eq!(cur_total_a, total_a);
-        assert_eq!(cur_total_b, total_b);
+        assert_eq!(
+            cur_total_a,
+            total_a,
+            "token A conservation violated for seed 0x{initial_seed:016X} at step {step}"
+        );
+        assert_eq!(
+            cur_total_b,
+            total_b,
+            "token B conservation violated for seed 0x{initial_seed:016X} at step {step}"
+        );
+    }
+}
+
+#[test]
+fn test_property_fuzz_invariants_across_random_operations() {
+    let iterations: usize = std::env::var("AMM_FUZZ_ITERATIONS")
+        .ok()
+        .map(|raw| {
+            raw.trim()
+                .replace('_', "")
+                .parse::<usize>()
+                .unwrap_or_else(|e| panic!("invalid AMM_FUZZ_ITERATIONS '{raw}': {e}"))
+        })
+        .unwrap_or(DEFAULT_FUZZ_ITERATIONS);
+
+    let mut seeds = DEFAULT_FUZZ_SEEDS.to_vec();
+    if let Ok(raw_seed) = std::env::var("AMM_FUZZ_SEED") {
+        seeds.push(parse_fuzz_seed(&raw_seed));
+    }
+
+    for seed in seeds {
+        if let Err(payload) =
+            std::panic::catch_unwind(|| run_property_fuzz_invariants(seed, iterations))
+        {
+            eprintln!(
+                "Property fuzz test failed for seed 0x{seed:016X} (iterations={iterations}). \
+                 Reproduce with: AMM_FUZZ_SEED=0x{seed:016X} AMM_FUZZ_ITERATIONS={iterations}"
+            );
+            std::panic::resume_unwind(payload);
+        }
     }
 }
 

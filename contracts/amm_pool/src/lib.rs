@@ -436,6 +436,38 @@ impl AMMPool {
         result
     }
 
+    /// Returns the expected output amount for swapping `amount_in` of `token_in`.
+    ///
+    /// This entrypoint is strictly read-only: it requires no authorization, writes
+    /// no storage, and does not extend storage TTLs.
+    ///
+    /// # Errors
+    /// - [`ContractError::InvalidAmount`] if `amount_in <= 0`.
+    /// - [`ContractError::NotInitialized`] if the pool is not initialized.
+    /// - [`ContractError::InvalidToken`] if `token_in` is neither `token_a` nor `token_b`.
+    /// - [`ContractError::InvalidReserve`] if either reserve is non-positive or output reaches reserve.
+    /// - [`ContractError::InvalidFeeRate`] if the stored fee rate exceeds `MAX_FEE_BPS`.
+    /// - [`ContractError::InvalidOutput`] if the computed output rounds down to zero.
+    /// - [`ContractError::ArithmeticOverflow`] on checked integer overflow.
+    pub fn get_swap_quote(
+        env: Env,
+        token_in: Address,
+        amount_in: i128,
+    ) -> Result<i128, ContractError> {
+        validate_positive_amount(amount_in)?;
+        let pool_info = read_pool_info(&env)?;
+        let (input_reserve, output_reserve) = if token_in == pool_info.token_a {
+            (pool_info.reserve_a, pool_info.reserve_b)
+        } else if token_in == pool_info.token_b {
+            (pool_info.reserve_b, pool_info.reserve_a)
+        } else {
+            return Err(ContractError::InvalidToken);
+        };
+
+        let fee_rate = read_fee_rate(&env);
+        quote_swap_output(input_reserve, output_reserve, amount_in, fee_rate)
+    }
+
     /// Returns the current pool reserves, token addresses, and LP share supply.
     ///
     /// # Errors

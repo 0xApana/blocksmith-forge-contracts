@@ -25,5 +25,48 @@ All mutation methods require authorization from the supplied actor/admin address
 ### `add_liquidity`
 
 ```text
-add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline)
+add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline) -> Result<i128, ContractError>
+```
+
+Deposits tokens into the pool and mints LP shares to `provider` (requires `provider` auth). On the first deposit, both `amount_a` and `amount_b` are transferred and `MINIMUM_LIQUIDITY` (`1_000`) shares are permanently locked in `lp_token_supply`. On subsequent deposits, the contract computes ratio-matched amounts up to `(amount_a, amount_b)` and transfers only the matched amounts. Rejects when paused, past `deadline`, or below `amount_a_min` / `amount_b_min`.
+
+### `remove_liquidity`
+
+```text
+remove_liquidity(provider, lp_token_amount, amount_a_min, amount_b_min, deadline) -> Result<(i128, i128), ContractError>
+```
+
+Burns `lp_token_amount` LP shares from `provider` (requires `provider` auth) and returns `(amount_a, amount_b)` pro-rata from pool reserves, rounding down. Remains available while the pool is paused. Prunes the provider's persistent storage entry when their remaining LP balance reaches zero.
+
+### `swap_exact_tokens_for_tokens`
+
+```text
+swap_exact_tokens_for_tokens(trader, token_in, amount_in, amount_out_min, deadline) -> Result<i128, ContractError>
+```
+
+Swaps an exact `amount_in` of `token_in` (either `token_a` or `token_b`) for at least `amount_out_min` of the paired token (requires `trader` auth). Applies the configured basis-point fee (`0..=1_000`, default `30` bps) and retains fees in pool reserves for liquidity providers. Rejects when paused, past `deadline`, or when output is below `amount_out_min`.
+
+### `get_swap_quote`
+
+```text
+get_swap_quote(token_in, amount_in) -> Result<i128, ContractError>
+```
+
+Read-only entrypoint that returns the exact output amount `swap_exact_tokens_for_tokens` would produce for `amount_in` of `token_in` given current pool reserves and fee rate. Requires no authorization, writes no storage, and does not extend storage TTLs. Returns the same validation and math errors as a swap (`InvalidAmount`, `NotInitialized`, `InvalidToken`, `InvalidReserve`, `InvalidFeeRate`, `InvalidOutput`, `ArithmeticOverflow`).
+
+### `get_pool_info`
+
+```text
+get_pool_info() -> Result<PoolInfo, ContractError>
+```
+
+Read-only entrypoint returning the current `PoolInfo` (`token_a`, `token_b`, `reserve_a`, `reserve_b`, `total_liquidity`, `lp_token_supply`), or `NotInitialized` if the pool has not been initialized.
+
+### `get_liquidity_position`
+
+```text
+get_liquidity_position(provider) -> LiquidityPosition
+```
+
+Read-only entrypoint returning `provider`'s current `LiquidityPosition` (`amount`, `lp_token_balance`), or zeroes if no position exists.
 

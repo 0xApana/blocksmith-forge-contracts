@@ -1,6 +1,6 @@
 use soroban_sdk::{
     contract, contractimpl,
-    testutils::{Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
+    testutils::{storage::Instance as _, Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
     Address, Env, IntoVal, Symbol, TryFromVal,
 };
@@ -1179,4 +1179,118 @@ fn test_wrong_signer_cannot_authorize_swap_exact_tokens_for_tokens() {
         .swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &1, &u32::MAX);
     assert!(out > 0);
     assert_eq!(ctx.token_b.balance(&trader), out);
+}
+
+#[test]
+fn test_get_swap_quote_matches_swap_output_both_directions_and_fee_rates() {
+    let ctx = setup_initialized();
+    let lp = Address::generate(&ctx.env);
+    let trader = Address::generate(&ctx.env);
+
+    ctx.token_a_admin.mint(&lp, &1_000_000);
+    ctx.token_b_admin.mint(&lp, &2_000_000);
+    ctx.token_a_admin.mint(&trader, &500_000);
+    ctx.token_b_admin.mint(&trader, &500_000);
+
+    ctx.pool
+        .add_liquidity(&lp, &1_000_000, &2_000_000, &0, &0, &u32::MAX);
+
+    for fee_rate in [0u32, DEFAULT_FEE_BPS, 100, MAX_FEE_BPS] {
+        ctx.pool.set_fee_rate(&ctx.admin, &fee_rate);
+
+        // Direction A -> B
+        let info_before_ab = ctx.pool.get_pool_info();
+        let quote_ab = ctx.pool.get_swap_quote(&ctx.token_a_id, &25_000);
+        assert_eq!(ctx.pool.get_pool_info(), info_before_ab);
+        let actual_ab = ctx.pool.swap_exact_tokens_for_tokens(
+            &trader,
+            &ctx.token_a_id,
+            &25_000,
+            &quote_ab,
+            &u32::MAX,
+        );
+        assert_eq!(quote_ab, actual_ab);
+
+        // Direction B -> A
+        let info_before_ba = ctx.pool.get_pool_info();
+        let quote_ba = ctx.pool.get_swap_quote(&ctx.token_b_id, &40_000);
+        assert_eq!(ctx.pool.get_pool_info(), info_before_ba);
+        let actual_ba = ctx.pool.swap_exact_tokens_for_tokens(
+            &trader,
+            &ctx.token_b_id,
+            &40_000,
+            &quote_ba,
+            &u32::MAX,
+        );
+        assert_eq!(quote_ba, actual_ba);
+    }
+}
+
+#[test]
+fn test_get_swap_quote_errors_and_does_not_modify_state_or_extend_ttl() {
+    let ctx = setup();
+    let fake_token = Address::generate(&ctx.env);
+
+    // Uninitialized pool returns NotInitialized.
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&ctx.token_a_id, &1_000),
+        Err(Ok(ContractError::NotInitialized))
+    );
+
+    ctx.pool
+        .initialize(&ctx.token_a_id, &ctx.token_b_id, &ctx.admin);
+
+    // Empty reserves return InvalidReserve.
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&ctx.token_a_id, &1_000),
+        Err(Ok(ContractError::InvalidReserve))
+    );
+
+    let lp = Address::generate(&ctx.env);
+    ctx.token_a_admin.mint(&lp, &100_000);
+    ctx.token_b_admin.mint(&lp, &100_000);
+    ctx.pool
+        .add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX);
+
+    // Input validation and token checks match swap_exact_tokens_for_tokens.
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&ctx.token_a_id, &0),
+        Err(Ok(ContractError::InvalidAmount))
+    );
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&ctx.token_a_id, &-50),
+        Err(Ok(ContractError::InvalidAmount))
+    );
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&fake_token, &1_000),
+        Err(Ok(ContractError::InvalidToken))
+    );
+    assert_eq!(
+        ctx.pool.try_get_swap_quote(&ctx.token_a_id, &1),
+        Err(Ok(ContractError::InvalidOutput))
+    );
+
+    // Verify no auth is required, state is unchanged, and instance TTL is not extended.
+    ctx.env.mock_auths(&[]);
+    let initial_ttl = ctx
+        .env
+        .as_contract(&ctx.pool_id, || ctx.env.storage().instance().get_ttl());
+    let advance = initial_ttl.saturating_sub(100);
+    ctx.env.ledger().with_mut(|li| {
+        li.sequence_number += advance;
+    });
+
+    let ttl_before = ctx
+        .env
+        .as_contract(&ctx.pool_id, || ctx.env.storage().instance().get_ttl());
+    let info_before = ctx.pool.get_pool_info();
+
+    let quote = ctx.pool.get_swap_quote(&ctx.token_a_id, &1_000);
+    assert!(quote > 0);
+
+    let ttl_after = ctx
+        .env
+        .as_contract(&ctx.pool_id, || ctx.env.storage().instance().get_ttl());
+    assert_eq!(ttl_after, ttl_before);
+    assert_eq!(ctx.pool.get_pool_info(), info_before);
 }

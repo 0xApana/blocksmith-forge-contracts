@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Read-only `get_swap_quote` entrypoint returning the exact constant-product swap output for a given input token and amount without requiring authorization, mutating state, or extending TTL.
 - Read-only `get_pending_admin` entrypoint that returns the proposed administrator or `PendingAdminNotSet` when no transfer is pending.
 - Ledger deadlines and token-amount minimums for swap, liquidity addition, and liquidity removal.
 - Two-step administrator transfer and a pause state that blocks deposits and swaps while keeping withdrawals available.
