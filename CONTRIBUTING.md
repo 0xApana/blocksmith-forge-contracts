@@ -1,6 +1,6 @@
 # Contributing to Blocksmith-Forge Contracts
 
-Thank you for contributing! Please follow these guidelines to keep the contracts safe, deterministic, and easy to review.
+Thank you for contributing! Please follow these guidelines to keep the contracts safe, deterministic, and easy to review. If you are new to AMMs or Soroban terminology used in this repository, see the [Contributor Glossary](docs/GLOSSARY.md).
 
 ## Development Workflow
 

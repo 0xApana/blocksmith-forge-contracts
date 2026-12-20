@@ -24,3 +24,29 @@ These are native Soroban test-budget CPU measurements from a single run, not Was
 
 Run environment: linux / x86_64. Values are overwritten by the next real benchmark run.
 
+## Multi-Provider Scaling Scenarios
+
+Repeatable scenarios seeding a small (`5`) and a larger (`50`) number of active liquidity providers before measuring a single provider's isolated `get_liquidity_position`, `add_liquidity`, and partial `remove_liquidity` calls (with provider seeding excluded from the measured budget and valid reserves/positions preserved).
+
+These are one-run native Soroban test-budget CPU measurements; they do not report ledger read/write footprints or constitute an asymptotic complexity proof.
+
+| Active providers | Entrypoint | CPU instructions | Ledger reads | Ledger writes |
+| ---: | --- | ---: | ---: | ---: |
+| 5 | `get_liquidity_position` | `TODO: run benchmark` | `TODO: Soroban simulation` | `TODO: Soroban simulation` |
+| 5 | `add_liquidity` | `TODO: run benchmark` | `TODO: Soroban simulation` | `TODO: Soroban simulation` |
+| 5 | `remove_liquidity` | `TODO: run benchmark` | `TODO: Soroban simulation` | `TODO: Soroban simulation` |
+| 50 | `get_liquidity_position` | `TODO: run benchmark` | `TODO: Soroban simulation` | `TODO: Soroban simulation` |
+| 50 | `add_liquidity` | `TODO: run benchmark` | `TODO: Soroban simulation` | `TODO: Soroban simulation` |
+| 50 | `remove_liquidity` | `TODO: run benchmark` | `TODO: Soroban simulation` | `TODO: Soroban simulation` |
+
+Scenario sizes: `5` and `50` active LP positions. Run environment: linux / x86_64.
+
+## Wasm Size Budget
+
+The `Build Wasm` CI job in `.github/workflows/ci.yml` enforces a maximum release Wasm size for `target/wasm32-unknown-unknown/release/amm_pool.wasm` and publishes the exact size and utilization table to the GitHub Actions job summary.
+
+| Artifact | Budget (bytes) | Current release size | Rationale |
+| --- | ---: | --- | --- |
+| `amm_pool.wasm` | `65536` (64 KiB) | Reported in the `Build Wasm` CI job summary | Matches the Soroban 64 KiB contract Wasm size limit while leaving headroom for minor contract additions and Rust toolchain variance; tighten after recording a release-optimized baseline (`stellar contract optimize` / `opt-level = "z"`). |
+
+
