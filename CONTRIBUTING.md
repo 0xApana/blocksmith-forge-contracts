@@ -2,6 +2,38 @@
 
 Thank you for contributing! Please follow these guidelines to keep the contracts safe, deterministic, and easy to review. If you are new to AMMs or Soroban terminology used in this repository, see the [Contributor Glossary](docs/GLOSSARY.md).
 
+## Choosing and claiming an issue
+
+Comment on the issue with your approach and wait for a maintainer to assign it
+before starting. If several people volunteer, the maintainer selects an assignee.
+Check the assignee field before opening a competing PR. Ask for clarification in
+the same thread, including the expected behavior and any examples in question.
+
+**Proposed timing pending maintainer confirmation.** After seven days from
+assignment without a linked PR, maintainers may release the claim. If you need
+more time, post a progress update and request an extension before then. Link
+your PR by putting `Closes #N` in its description for each issue it resolves.
+
+| Label | Meaning |
+| --- | --- |
+| `good first issue` | A scoped task suitable for a first contribution. |
+| `help wanted` | Maintainers welcome contributors. |
+| `bug` | Existing behavior needs correction. |
+| `enhancement` | New functionality or an improvement. |
+| `documentation`, `docs` | Guides, examples or reference documentation. |
+| `tests` | Test coverage or test infrastructure. |
+| `ci` | Continuous integration and automated checks. |
+| `security` | Security review or hardening. Follow SECURITY.md for private reports. |
+| `dependencies` | Dependency changes. |
+| `github_actions` | GitHub Actions workflow dependencies. |
+| `rust` | Rust code or ecosystem updates. |
+| `complexity:low`, `complexity:medium`, `complexity:high` | Estimated implementation difficulty, from small changes to substantial work. |
+| `Stellar Wave` | Work tracked in the Stellar Wave program. |
+| `question` | A request for guidance or clarification. |
+| `duplicate` | Another issue already tracks this work. |
+| `invalid` | The report does not describe an actionable issue. |
+| `wontfix` | Maintainers have declined the change. |
+
 ## Development Workflow
 
 1. Fork the repository and create a branch from `main` (e.g., `fix/swap-rounding`, `feat/factory`).

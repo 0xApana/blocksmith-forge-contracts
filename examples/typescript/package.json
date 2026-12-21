@@ -1,0 +1,20 @@
+{
+  "name": "amm-testnet-example",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "bindings"
+  ],
+  "scripts": {
+    "build": "npm run build -w bindings && tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext swap.ts",
+    "swap": "node --experimental-strip-types swap.ts",
+    "test": "node --experimental-test-module-mocks --experimental-strip-types --test swap.test.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^16.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.2"
+  }
+}
