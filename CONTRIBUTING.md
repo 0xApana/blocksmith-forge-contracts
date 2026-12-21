@@ -51,6 +51,20 @@ your PR by putting `Closes #N` in its description for each issue it resolves.
    ```
    (Or run `just check` / `make check`.)
 
+## Documentation Checks
+
+Pull requests automatically run Markdown linting and link checking in the `Docs Lint & Links` CI job (`.github/workflows/ci.yml`):
+
+- **Markdown lint**: configured in [`.markdownlint.json`](.markdownlint.json) and checked with `markdownlint-cli2`.
+- **Link checking**: configured in [`lychee.toml`](lychee.toml) and checked with `lychee`.
+
+You can run both checks locally if you have the tools installed:
+
+```bash
+npx markdownlint-cli2 "**/*.md" "!target/**"
+lychee --config lychee.toml "**/*.md"
+```
+
 ## Repository protection recommendations
 
 Configure branch protection (or a ruleset) for `main` to require the complete CI workflow to pass and at least one approving review before merge. Require branches to be up to date if that matches the repository's merge policy. These are recommendations; repository settings have not been inspected or changed here.

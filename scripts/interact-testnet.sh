@@ -15,13 +15,23 @@ fail() {
   exit 1
 }
 
+sha256_hex() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | cut -d ' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | cut -d ' ' -f1
+  else
+    fail "Neither 'sha256sum' nor 'shasum' found."
+  fi
+}
+
 command -v stellar >/dev/null 2>&1 || fail "'stellar' CLI not found; install stellar-cli first."
 CALLER_ADDRESS="${CALLER_ADDRESS:-$(stellar keys address "$STELLAR_ACCOUNT")}"
 [[ "$POOL_CONTRACT_ID" != TODO_* && "$TOKEN_A_ADDRESS" != TODO_* ]] ||
   fail "Replace TODO placeholders before running the demo."
 [[ "$LEDGER_DEADLINE" =~ ^[0-9]+$ ]] || fail "LEDGER_DEADLINE must be a ledger sequence number."
 
-pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$POOL_CONTRACT_ID" | sha256sum | cut -d ' ' -f1)"
+pool_key="$(printf '%s:%s' "$STELLAR_NETWORK" "$POOL_CONTRACT_ID" | sha256_hex)"
 mkdir -p target
 done_file="target/testnet-interact-${pool_key}.done"
 started_file="target/testnet-interact-${pool_key}.started"

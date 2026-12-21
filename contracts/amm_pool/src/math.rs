@@ -108,7 +108,11 @@ pub fn integer_sqrt(value: i128) -> i128 {
         return 0;
     }
     let mut low = 1i128;
-    let mut high = value;
+    // `sqrt(value) < 2^ceil(bits/2)`, where `bits` is value's bit length. Starting the
+    // search from this bound instead of `value` itself roughly halves the number of
+    // iterations (e.g. ~64 instead of ~127 for `i128::MAX`) without changing the result.
+    let bits = i128::BITS - value.leading_zeros();
+    let mut high = 1i128 << bits.div_ceil(2);
     let mut result = 0i128;
     while low <= high {
         let mid = low + (high - low) / 2;

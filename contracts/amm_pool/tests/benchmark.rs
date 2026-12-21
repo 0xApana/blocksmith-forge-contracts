@@ -1,13 +1,9 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use soroban_sdk::{
-    testutils::Address as _,
-    token::{StellarAssetClient, TokenClient},
-    Address, Env,
-};
+use soroban_sdk::{testutils::Address as _, Address, Env};
 
-use amm_pool::{AMMPool, AMMPoolClient};
+mod common;
 
 const SMALL_PROVIDER_COUNT: usize = 5;
 const LARGE_PROVIDER_COUNT: usize = 50;
@@ -48,29 +44,22 @@ fn measure_scenario<T>(
 fn run_populated_provider_scenario(provider_count: usize) -> Vec<(usize, String, u64)> {
     assert!(provider_count > 0, "provider_count must be positive");
 
-    let env = Env::default();
-    env.mock_all_auths();
-
-    let admin = Address::generate(&env);
-    let issuer = Address::generate(&env);
-    let token_a_id = env
-        .register_stellar_asset_contract_v2(issuer.clone())
-        .address();
-    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
-    let sac_a = StellarAssetClient::new(&env, &token_a_id);
-    let sac_b = StellarAssetClient::new(&env, &token_b_id);
-    let pool_id = env.register_contract(None, AMMPool);
-    let pool = AMMPoolClient::new(&env, &pool_id);
+    let ctx = common::setup();
+    let env = &ctx.env;
+    let pool = ctx.pool();
 
     // Seeding setup runs outside the measured budget so setup cost is isolated.
     env.budget().reset_unlimited();
-    pool.initialize(&token_a_id, &token_b_id, &admin);
+    pool.initialize(&ctx.token_a_id, &ctx.token_b_id, &ctx.admin);
 
     let mut target_lp = None;
     for _ in 0..provider_count {
-        let provider = Address::generate(&env);
-        sac_a.mint(&provider, &(SEED_DEPOSIT + MEASURED_ADD_AMOUNT));
-        sac_b.mint(&provider, &(SEED_DEPOSIT + MEASURED_ADD_AMOUNT));
+        let provider = Address::generate(env);
+        ctx.mint(
+            &provider,
+            SEED_DEPOSIT + MEASURED_ADD_AMOUNT,
+            SEED_DEPOSIT + MEASURED_ADD_AMOUNT,
+        );
         let minted = pool.add_liquidity(&provider, &SEED_DEPOSIT, &SEED_DEPOSIT, &0, &0, &u32::MAX);
         assert!(minted > 0);
         target_lp = Some(provider);
@@ -91,7 +80,7 @@ fn run_populated_provider_scenario(provider_count: usize) -> Vec<(usize, String,
 
     let mut scenario_measurements = Vec::new();
     let queried_pos = measure_scenario(
-        &env,
+        env,
         provider_count,
         "get_liquidity_position",
         &mut scenario_measurements,
@@ -100,7 +89,7 @@ fn run_populated_provider_scenario(provider_count: usize) -> Vec<(usize, String,
     assert_eq!(queried_pos, target_pos_before);
 
     let added_shares = measure_scenario(
-        &env,
+        env,
         provider_count,
         "add_liquidity",
         &mut scenario_measurements,
@@ -119,7 +108,7 @@ fn run_populated_provider_scenario(provider_count: usize) -> Vec<(usize, String,
 
     let partial_burn = target_pos_before.lp_token_balance / 2;
     let (removed_a, removed_b) = measure_scenario(
-        &env,
+        env,
         provider_count,
         "remove_liquidity",
         &mut scenario_measurements,
@@ -139,70 +128,61 @@ fn run_populated_provider_scenario(provider_count: usize) -> Vec<(usize, String,
 #[test]
 #[ignore = "run explicitly in CI to print benchmark measurements"]
 fn benchmark_pool_entrypoints() {
-    let env = Env::default();
-    env.mock_all_auths();
+    let ctx = common::setup();
+    let env = &ctx.env;
+    let token_a = ctx.token_a();
+    let pool = ctx.pool();
+    let pool_id = &ctx.pool_id;
 
-    let admin = Address::generate(&env);
-    let next_admin = Address::generate(&env);
-    let lp = Address::generate(&env);
-    let trader = Address::generate(&env);
-    let issuer = Address::generate(&env);
-    let token_a_id = env
-        .register_stellar_asset_contract_v2(issuer.clone())
-        .address();
-    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
-    let token_a = TokenClient::new(&env, &token_a_id);
-    let sac_a = StellarAssetClient::new(&env, &token_a_id);
-    let sac_b = StellarAssetClient::new(&env, &token_b_id);
-    let pool_id = env.register_contract(None, AMMPool);
-    let pool = AMMPoolClient::new(&env, &pool_id);
+    let next_admin = Address::generate(env);
+    let lp = Address::generate(env);
+    let trader = Address::generate(env);
     let mut measurements = Vec::new();
 
-    sac_a.mint(&lp, &1_000_000);
-    sac_b.mint(&lp, &1_000_000);
-    sac_a.mint(&trader, &10_000);
+    ctx.mint(&lp, 1_000_000, 1_000_000);
+    ctx.mint(&trader, 10_000, 0);
 
-    measure(&env, "initialize", &mut measurements, || {
-        pool.initialize(&token_a_id, &token_b_id, &admin)
+    measure(env, "initialize", &mut measurements, || {
+        pool.initialize(&ctx.token_a_id, &ctx.token_b_id, &ctx.admin)
     });
-    let shares = measure(&env, "add_liquidity", &mut measurements, || {
+    let shares = measure(env, "add_liquidity", &mut measurements, || {
         pool.add_liquidity(&lp, &100_000, &100_000, &0, &0, &u32::MAX)
     });
     measure(
-        &env,
+        env,
         "swap_exact_tokens_for_tokens",
         &mut measurements,
-        || pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX),
+        || pool.swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &0, &u32::MAX),
     );
-    measure(&env, "remove_liquidity", &mut measurements, || {
+    measure(env, "remove_liquidity", &mut measurements, || {
         pool.remove_liquidity(&lp, &shares, &0, &0, &u32::MAX)
     });
-    measure(&env, "set_fee_rate", &mut measurements, || {
-        pool.set_fee_rate(&admin, &50)
+    measure(env, "set_fee_rate", &mut measurements, || {
+        pool.set_fee_rate(&ctx.admin, &50)
     });
-    measure(&env, "propose_admin", &mut measurements, || {
-        pool.propose_admin(&admin, &next_admin)
+    measure(env, "propose_admin", &mut measurements, || {
+        pool.propose_admin(&ctx.admin, &next_admin)
     });
-    measure(&env, "accept_admin", &mut measurements, || {
+    measure(env, "accept_admin", &mut measurements, || {
         pool.accept_admin(&next_admin)
     });
-    measure(&env, "pause", &mut measurements, || pool.pause(&next_admin));
-    measure(&env, "unpause", &mut measurements, || {
+    measure(env, "pause", &mut measurements, || pool.pause(&next_admin));
+    measure(env, "unpause", &mut measurements, || {
         pool.unpause(&next_admin)
     });
-    measure(&env, "get_pool_info", &mut measurements, || {
+    measure(env, "get_pool_info", &mut measurements, || {
         pool.get_pool_info()
     });
-    measure(&env, "get_admin", &mut measurements, || pool.get_admin());
-    measure(&env, "get_fee_rate", &mut measurements, || {
+    measure(env, "get_admin", &mut measurements, || pool.get_admin());
+    measure(env, "get_fee_rate", &mut measurements, || {
         pool.get_fee_rate()
     });
-    measure(&env, "get_paused", &mut measurements, || pool.get_paused());
-    measure(&env, "get_liquidity_position", &mut measurements, || {
+    measure(env, "get_paused", &mut measurements, || pool.get_paused());
+    measure(env, "get_liquidity_position", &mut measurements, || {
         pool.get_liquidity_position(&lp)
     });
-    measure(&env, "token_balance", &mut measurements, || {
-        token_a.balance(&pool_id)
+    measure(env, "token_balance", &mut measurements, || {
+        token_a.balance(pool_id)
     });
 
     let mut scaling_measurements = run_populated_provider_scenario(SMALL_PROVIDER_COUNT);
