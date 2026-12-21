@@ -93,10 +93,47 @@ fn test_add_then_remove_never_returns_more_than_deposited() {
 
     assert!(returned_a <= deposited_a);
     assert!(returned_b <= deposited_b);
-    assert_eq!(token_a.balance(&ctx.pool_id), pool.get_pool_info().reserve_a);
-    assert_eq!(token_b.balance(&ctx.pool_id), pool.get_pool_info().reserve_b);
+    assert_eq!(
+        token_a.balance(&ctx.pool_id),
+        pool.get_pool_info().reserve_a
+    );
+    assert_eq!(
+        token_b.balance(&ctx.pool_id),
+        pool.get_pool_info().reserve_b
+    );
 }
 
+const DEFAULT_FUZZ_SEEDS: &[u64] = &[
+    0x5EED_CAFE_BABE_1234,
+    0xDEAD_BEEF_1234_5678,
+    0x0123_4567_89AB_CDEF,
+    0xFACE_B00C_9876_5432,
+    0xC0FF_EE00_1337_BEEF,
+];
+const DEFAULT_FUZZ_ITERATIONS: usize = 200;
+
+fn parse_fuzz_seed(raw: &str) -> u64 {
+    let cleaned = raw.trim().replace('_', "");
+    if let Some(hex) = cleaned
+        .strip_prefix("0x")
+        .or_else(|| cleaned.strip_prefix("0X"))
+    {
+        u64::from_str_radix(hex, 16)
+            .unwrap_or_else(|e| panic!("invalid hex AMM_FUZZ_SEED '{raw}': {e}"))
+    } else {
+        cleaned
+            .parse::<u64>()
+            .unwrap_or_else(|e| panic!("invalid AMM_FUZZ_SEED '{raw}': {e}"))
+    }
+}
+
+fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
+    let ctx = common::setup();
+    let env = &ctx.env;
+    let token_a = ctx.token_a();
+    let token_b = ctx.token_b();
+    let pool = ctx.pool();
+    let pool_id = &ctx.pool_id;
 
     let actors = [
         Address::generate(env),
@@ -135,7 +172,11 @@ fn test_add_then_remove_never_returns_more_than_deposited() {
             0..=3 => {
                 // Swap in either direction.
                 let a_to_b = (next_u64() & 1) == 0;
-                let token_in = if a_to_b { &ctx.token_a_id } else { &ctx.token_b_id };
+                let token_in = if a_to_b {
+                    &ctx.token_a_id
+                } else {
+                    &ctx.token_b_id
+                };
                 let amount_in = ((next_u64() % 50_000) + 100) as i128;
                 let bal = if a_to_b {
                     token_a.balance(actor)
@@ -193,7 +234,9 @@ fn test_add_then_remove_never_returns_more_than_deposited() {
         // Global invariants checked after every single operation:
         env.budget().reset_unlimited();
         let info = pool.get_pool_info();
-
+        assert!(info.reserve_a > 0 && info.reserve_b > 0);
+        assert_eq!(token_a.balance(pool_id), info.reserve_a);
+        assert_eq!(token_b.balance(pool_id), info.reserve_b);
 
         let sum_lp: i128 = actors
             .iter()
@@ -208,7 +251,39 @@ fn test_add_then_remove_never_returns_more_than_deposited() {
         let cur_total_a: i128 =
             actors.iter().map(|a| token_a.balance(a)).sum::<i128>() + token_a.balance(pool_id);
         let cur_total_b: i128 =
+            actors.iter().map(|a| token_b.balance(a)).sum::<i128>() + token_b.balance(pool_id);
+        assert_eq!(cur_total_a, total_a);
+        assert_eq!(cur_total_b, total_b);
+    }
+}
 
+#[test]
+fn test_property_fuzz_invariants_across_random_operations() {
+    let iterations: usize = std::env::var("AMM_FUZZ_ITERATIONS")
+        .ok()
+        .map(|raw| {
+            raw.trim()
+                .replace('_', "")
+                .parse::<usize>()
+                .unwrap_or_else(|e| panic!("invalid AMM_FUZZ_ITERATIONS '{raw}': {e}"))
+        })
+        .unwrap_or(DEFAULT_FUZZ_ITERATIONS);
+
+    let mut seeds = DEFAULT_FUZZ_SEEDS.to_vec();
+    if let Ok(raw_seed) = std::env::var("AMM_FUZZ_SEED") {
+        seeds.push(parse_fuzz_seed(&raw_seed));
+    }
+
+    for seed in seeds {
+        if let Err(payload) =
+            std::panic::catch_unwind(|| run_property_fuzz_invariants(seed, iterations))
+        {
+            eprintln!(
+                "Property fuzz test failed for seed 0x{seed:016X} (iterations={iterations}). \
+                 Reproduce with: AMM_FUZZ_SEED=0x{seed:016X} AMM_FUZZ_ITERATIONS={iterations}"
+            );
+            std::panic::resume_unwind(payload);
+        }
     }
 }
 
@@ -313,7 +388,8 @@ fn test_direct_token_transfer_does_not_change_pool_accounting() {
     );
 
     // Swap quote/output is based on tracked reserves, not the inflated token balance.
-
+    let amount_out =
+        pool.swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &0, &u32::MAX);
     assert_eq!(amount_out, 906);
     let info_after_swap = pool.get_pool_info();
     assert_eq!(info_after_swap.reserve_a, 11_000);

@@ -66,6 +66,10 @@ Swaps an exact `amount_in` of `token_in` for at least `amount_out_min` of the pa
 
 ---
 
+### `get_swap_quote`
+
+- `get_swap_quote(token_in, amount_in)` — read-only quote of the output a swap would return at the current reserves and fee rate. Requires no auth, writes no storage and does not extend TTLs. Errors: `InvalidAmount`, `NotInitialized`, `InvalidToken`, `InvalidReserve`, `InvalidFeeRate`, `InvalidOutput`, `ArithmeticOverflow`.
+
 ## Errors
 
 The numeric codes below are **stable public interface values**. Off-chain clients and indexers decode errors by number. These codes must not be reordered or renumbered without a semver-major release. The discriminant-stability test in `contracts/amm_pool/src/errors.rs` will catch any accidental change.
