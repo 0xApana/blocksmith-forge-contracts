@@ -16,7 +16,8 @@ contracts/amm_pool/
 │   ├── events.rs     # Soroban event publishing helpers
 │   └── test.rs       # Unit, auth, event, TTL, and reentrancy tests
 └── tests/
-    └── integration.rs # Full lifecycle integration & randomized invariant tests
+    ├── integration.rs # Full lifecycle integration & randomized invariant tests
+    └── share_inflation.rs # Adversarial first-depositor share-inflation scenarios
 ```
 
 ## 2. State & Soroban Storage Layout
@@ -153,7 +154,7 @@ LP2 burns half of their shares (`lp_token_amount = 5_000` out of `10_000`) via `
 
 ## 4. Administration and upgradeability
 
-The current administrator controls the capped fee, pause state, and proposal of a successor; the successor must authorize `accept_admin`. Pausing blocks only swaps and deposits, not withdrawals. The contract contains no in-contract Wasm-upgrade entrypoint or admin-controlled upgrade mechanism. Deployment-level upgrade authority is not established by this source and must be confirmed for a deployed instance (`TODO`).
+The current administrator controls the capped fee, pause state, and proposal of a successor; the successor must authorize `accept_admin`. Pausing blocks only swaps and deposits, not withdrawals. The contract contains no in-contract Wasm-upgrade entrypoint or admin-controlled upgrade mechanism. Deployment-level upgrade authority is not established by this source and must be confirmed for a deployed instance (`TODO`). See the [Testnet verification procedure](docs/UPGRADE_VERIFICATION.md).
 
 ## 5. Execution Flow & Safety Pattern
 

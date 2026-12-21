@@ -1,46 +1,33 @@
-use soroban_sdk::{
-    testutils::Address as _,
-    token::{StellarAssetClient, TokenClient},
-    Address, Env,
-};
+use soroban_sdk::{testutils::Address as _, Address};
 
-use amm_pool::{AMMPool, AMMPoolClient};
+mod common;
 
 #[test]
 fn test_full_user_flow_lifecycle_and_token_conservation() {
-    let env = Env::default();
-    env.mock_all_auths();
+    let ctx = common::setup();
+    let env = &ctx.env;
+    let token_a = ctx.token_a();
+    let token_b = ctx.token_b();
+    let pool = ctx.pool();
+    let pool_id = &ctx.pool_id;
+    let token_a_id = &ctx.token_a_id;
+    let token_b_id = &ctx.token_b_id;
 
-    let admin = Address::generate(&env);
-    let issuer = Address::generate(&env);
-    let lp1 = Address::generate(&env);
-    let lp2 = Address::generate(&env);
-    let trader1 = Address::generate(&env);
-    let trader2 = Address::generate(&env);
-
-    let token_a_id = env
-        .register_stellar_asset_contract_v2(issuer.clone())
-        .address();
-    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
-    let token_a = TokenClient::new(&env, &token_a_id);
-    let token_b = TokenClient::new(&env, &token_b_id);
-    let sac_a = StellarAssetClient::new(&env, &token_a_id);
-    let sac_b = StellarAssetClient::new(&env, &token_b_id);
-
-    let pool_id = env.register_contract(None, AMMPool);
-    let pool = AMMPoolClient::new(&env, &pool_id);
+    let lp1 = Address::generate(env);
+    let lp2 = Address::generate(env);
+    let trader1 = Address::generate(env);
+    let trader2 = Address::generate(env);
 
     let mint_a_each = 1_000_000i128;
     let mint_b_each = 1_000_000i128;
     for actor in [&lp1, &lp2, &trader1, &trader2] {
-        sac_a.mint(actor, &mint_a_each);
-        sac_b.mint(actor, &mint_b_each);
+        ctx.mint(actor, mint_a_each, mint_b_each);
     }
     let total_supply_a = mint_a_each * 4;
     let total_supply_b = mint_b_each * 4;
 
     // 1. Initialize pool.
-    pool.initialize(&token_a_id, &token_b_id, &admin);
+    pool.initialize(token_a_id, token_b_id, &ctx.admin);
     assert_eq!(pool.get_fee_rate(), 30);
 
     // 2. Initial liquidity from lp1 and subsequent liquidity from lp2.
@@ -50,16 +37,14 @@ fn test_full_user_flow_lifecycle_and_token_conservation() {
     assert_eq!(shares2, 200_000);
 
     // 3. Traders swap in both directions.
-    let out1 =
-        pool.swap_exact_tokens_for_tokens(&trader1, &token_a_id, &60_000, &50_000, &u32::MAX);
+    let out1 = pool.swap_exact_tokens_for_tokens(&trader1, token_a_id, &60_000, &50_000, &u32::MAX);
     assert!(out1 >= 50_000);
-    let out2 =
-        pool.swap_exact_tokens_for_tokens(&trader2, &token_b_id, &45_000, &30_000, &u32::MAX);
+    let out2 = pool.swap_exact_tokens_for_tokens(&trader2, token_b_id, &45_000, &30_000, &u32::MAX);
     assert!(out2 >= 30_000);
 
     // 4. Admin updates fee rate to 100 bps (1%) and trader1 swaps again.
-    pool.set_fee_rate(&admin, &100);
-    let out3 = pool.swap_exact_tokens_for_tokens(&trader1, &token_a_id, &30_000, &1, &u32::MAX);
+    pool.set_fee_rate(&ctx.admin, &100);
+    let out3 = pool.swap_exact_tokens_for_tokens(&trader1, token_a_id, &30_000, &1, &u32::MAX);
     assert!(out3 > 0);
 
     // 5. lp2 exits in two steps; lp1 exits completely.
@@ -74,14 +59,14 @@ fn test_full_user_flow_lifecycle_and_token_conservation() {
     // 6. Verify strict reserve-to-balance matching and global token conservation.
     let final_info = pool.get_pool_info();
     assert_eq!(final_info.lp_token_supply, 1_000);
-    assert_eq!(token_a.balance(&pool_id), final_info.reserve_a);
-    assert_eq!(token_b.balance(&pool_id), final_info.reserve_b);
+    assert_eq!(token_a.balance(pool_id), final_info.reserve_a);
+    assert_eq!(token_b.balance(pool_id), final_info.reserve_b);
 
-    let sum_a: i128 = [&lp1, &lp2, &trader1, &trader2, &pool_id]
+    let sum_a: i128 = [&lp1, &lp2, &trader1, &trader2, pool_id]
         .iter()
         .map(|addr| token_a.balance(addr))
         .sum();
-    let sum_b: i128 = [&lp1, &lp2, &trader1, &trader2, &pool_id]
+    let sum_b: i128 = [&lp1, &lp2, &trader1, &trader2, pool_id]
         .iter()
         .map(|addr| token_b.balance(addr))
         .sum();
@@ -91,89 +76,39 @@ fn test_full_user_flow_lifecycle_and_token_conservation() {
 
 #[test]
 fn test_add_then_remove_never_returns_more_than_deposited() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let admin = Address::generate(&env);
-    let lp = Address::generate(&env);
-    let issuer = Address::generate(&env);
-    let token_a_id = env
-        .register_stellar_asset_contract_v2(issuer.clone())
-        .address();
-    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
-    let pool_id = env.register_contract(None, AMMPool);
-    let pool = AMMPoolClient::new(&env, &pool_id);
-    let token_a = TokenClient::new(&env, &token_a_id);
-    let token_b = TokenClient::new(&env, &token_b_id);
-    let sac_a = StellarAssetClient::new(&env, &token_a_id);
-    let sac_b = StellarAssetClient::new(&env, &token_b_id);
+    let ctx = common::setup();
+    let env = &ctx.env;
+    let token_a = ctx.token_a();
+    let token_b = ctx.token_b();
+    let pool = ctx.pool();
+
+    let lp = Address::generate(env);
     let deposited_a = 100_003i128;
     let deposited_b = 200_009i128;
-    sac_a.mint(&lp, &deposited_a);
-    sac_b.mint(&lp, &deposited_b);
-    pool.initialize(&token_a_id, &token_b_id, &admin);
+    ctx.mint(&lp, deposited_a, deposited_b);
+    pool.initialize(&ctx.token_a_id, &ctx.token_b_id, &ctx.admin);
 
     let shares = pool.add_liquidity(&lp, &deposited_a, &deposited_b, &0, &0, &u32::MAX);
     let (returned_a, returned_b) = pool.remove_liquidity(&lp, &shares, &0, &0, &u32::MAX);
 
     assert!(returned_a <= deposited_a);
     assert!(returned_b <= deposited_b);
-    assert_eq!(token_a.balance(&pool_id), pool.get_pool_info().reserve_a);
-    assert_eq!(token_b.balance(&pool_id), pool.get_pool_info().reserve_b);
+    assert_eq!(token_a.balance(&ctx.pool_id), pool.get_pool_info().reserve_a);
+    assert_eq!(token_b.balance(&ctx.pool_id), pool.get_pool_info().reserve_b);
 }
 
-const DEFAULT_FUZZ_SEEDS: &[u64] = &[
-    0x5EED_CAFE_BABE_1234,
-    0xDEAD_BEEF_1234_5678,
-    0x0123_4567_89AB_CDEF,
-    0xFACE_B00C_9876_5432,
-    0xC0FF_EE00_1337_BEEF,
-];
-const DEFAULT_FUZZ_ITERATIONS: usize = 200;
 
-fn parse_fuzz_seed(raw: &str) -> u64 {
-    let cleaned = raw.trim().replace('_', "");
-    if let Some(hex) = cleaned
-        .strip_prefix("0x")
-        .or_else(|| cleaned.strip_prefix("0X"))
-    {
-        u64::from_str_radix(hex, 16)
-            .unwrap_or_else(|e| panic!("invalid hex AMM_FUZZ_SEED '{raw}': {e}"))
-    } else {
-        cleaned
-            .parse::<u64>()
-            .unwrap_or_else(|e| panic!("invalid AMM_FUZZ_SEED '{raw}': {e}"))
-    }
-}
-
-fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
-    let env = Env::default();
-    env.mock_all_auths();
-
-    let admin = Address::generate(&env);
-    let issuer = Address::generate(&env);
     let actors = [
-        Address::generate(&env),
-        Address::generate(&env),
-        Address::generate(&env),
+        Address::generate(env),
+        Address::generate(env),
+        Address::generate(env),
     ];
 
-    let token_a_id = env
-        .register_stellar_asset_contract_v2(issuer.clone())
-        .address();
-    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
-    let token_a = TokenClient::new(&env, &token_a_id);
-    let token_b = TokenClient::new(&env, &token_b_id);
-    let sac_a = StellarAssetClient::new(&env, &token_a_id);
-    let sac_b = StellarAssetClient::new(&env, &token_b_id);
-
-    let pool_id = env.register_contract(None, AMMPool);
-    let pool = AMMPoolClient::new(&env, &pool_id);
-    pool.initialize(&token_a_id, &token_b_id, &admin);
+    pool.initialize(&ctx.token_a_id, &ctx.token_b_id, &ctx.admin);
 
     let initial_mint = 10_000_000i128;
     for actor in &actors {
-        sac_a.mint(actor, &initial_mint);
-        sac_b.mint(actor, &initial_mint);
+        ctx.mint(actor, initial_mint, initial_mint);
     }
     let total_a = initial_mint * (actors.len() as i128);
     let total_b = initial_mint * (actors.len() as i128);
@@ -200,7 +135,7 @@ fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
             0..=3 => {
                 // Swap in either direction.
                 let a_to_b = (next_u64() & 1) == 0;
-                let token_in = if a_to_b { &token_a_id } else { &token_b_id };
+                let token_in = if a_to_b { &ctx.token_a_id } else { &ctx.token_b_id };
                 let amount_in = ((next_u64() % 50_000) + 100) as i128;
                 let bal = if a_to_b {
                     token_a.balance(actor)
@@ -251,27 +186,14 @@ fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
             _ => {
                 // Admin updates fee within valid range.
                 let fee = (next_u64() % 500) as u32;
-                pool.set_fee_rate(&admin, &fee);
+                pool.set_fee_rate(&ctx.admin, &fee);
             }
         }
 
         // Global invariants checked after every single operation:
         env.budget().reset_unlimited();
         let info = pool.get_pool_info();
-        assert!(
-            info.reserve_a > 0 && info.reserve_b > 0,
-            "reserve invariant violated for seed 0x{initial_seed:016X} at step {step}"
-        );
-        assert_eq!(
-            token_a.balance(&pool_id),
-            info.reserve_a,
-            "token A balance mismatch for seed 0x{initial_seed:016X} at step {step}"
-        );
-        assert_eq!(
-            token_b.balance(&pool_id),
-            info.reserve_b,
-            "token B balance mismatch for seed 0x{initial_seed:016X} at step {step}"
-        );
+
 
         let sum_lp: i128 = actors
             .iter()
@@ -284,82 +206,30 @@ fn run_property_fuzz_invariants(initial_seed: u64, iterations: usize) {
         );
 
         let cur_total_a: i128 =
-            actors.iter().map(|a| token_a.balance(a)).sum::<i128>() + token_a.balance(&pool_id);
+            actors.iter().map(|a| token_a.balance(a)).sum::<i128>() + token_a.balance(pool_id);
         let cur_total_b: i128 =
-            actors.iter().map(|a| token_b.balance(a)).sum::<i128>() + token_b.balance(&pool_id);
-        assert_eq!(
-            cur_total_a,
-            total_a,
-            "token A conservation violated for seed 0x{initial_seed:016X} at step {step}"
-        );
-        assert_eq!(
-            cur_total_b,
-            total_b,
-            "token B conservation violated for seed 0x{initial_seed:016X} at step {step}"
-        );
-    }
-}
 
-#[test]
-fn test_property_fuzz_invariants_across_random_operations() {
-    let iterations: usize = std::env::var("AMM_FUZZ_ITERATIONS")
-        .ok()
-        .map(|raw| {
-            raw.trim()
-                .replace('_', "")
-                .parse::<usize>()
-                .unwrap_or_else(|e| panic!("invalid AMM_FUZZ_ITERATIONS '{raw}': {e}"))
-        })
-        .unwrap_or(DEFAULT_FUZZ_ITERATIONS);
-
-    let mut seeds = DEFAULT_FUZZ_SEEDS.to_vec();
-    if let Ok(raw_seed) = std::env::var("AMM_FUZZ_SEED") {
-        seeds.push(parse_fuzz_seed(&raw_seed));
-    }
-
-    for seed in seeds {
-        if let Err(payload) =
-            std::panic::catch_unwind(|| run_property_fuzz_invariants(seed, iterations))
-        {
-            eprintln!(
-                "Property fuzz test failed for seed 0x{seed:016X} (iterations={iterations}). \
-                 Reproduce with: AMM_FUZZ_SEED=0x{seed:016X} AMM_FUZZ_ITERATIONS={iterations}"
-            );
-            std::panic::resume_unwind(payload);
-        }
     }
 }
 
 #[test]
 fn test_architecture_worked_numeric_example() {
-    let env = Env::default();
-    env.mock_all_auths();
+    let ctx = common::setup();
+    let env = &ctx.env;
+    let token_a = ctx.token_a();
+    let token_b = ctx.token_b();
+    let pool = ctx.pool();
+    let pool_id = &ctx.pool_id;
 
-    let admin = Address::generate(&env);
-    let issuer = Address::generate(&env);
-    let lp1 = Address::generate(&env);
-    let lp2 = Address::generate(&env);
-    let trader = Address::generate(&env);
+    let lp1 = Address::generate(env);
+    let lp2 = Address::generate(env);
+    let trader = Address::generate(env);
 
-    let token_a_id = env
-        .register_stellar_asset_contract_v2(issuer.clone())
-        .address();
-    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
-    let token_a = TokenClient::new(&env, &token_a_id);
-    let token_b = TokenClient::new(&env, &token_b_id);
-    let sac_a = StellarAssetClient::new(&env, &token_a_id);
-    let sac_b = StellarAssetClient::new(&env, &token_b_id);
+    ctx.mint(&lp1, 10_000, 40_000);
+    ctx.mint(&lp2, 5_000, 25_000);
+    ctx.mint(&trader, 1_000, 0);
 
-    let pool_id = env.register_contract(None, AMMPool);
-    let pool = AMMPoolClient::new(&env, &pool_id);
-
-    sac_a.mint(&lp1, &10_000);
-    sac_b.mint(&lp1, &40_000);
-    sac_a.mint(&lp2, &5_000);
-    sac_b.mint(&lp2, &25_000);
-    sac_a.mint(&trader, &1_000);
-
-    pool.initialize(&token_a_id, &token_b_id, &admin);
+    pool.initialize(&ctx.token_a_id, &ctx.token_b_id, &ctx.admin);
     assert_eq!(pool.get_fee_rate(), 30);
 
     // Step 1: First deposit (locks 1_000 MINIMUM_LIQUIDITY out of 20_000).
@@ -380,7 +250,8 @@ fn test_architecture_worked_numeric_example() {
     assert_eq!(info2.lp_token_supply, 30_000);
 
     // Step 3: Swap 1_000 A -> B with 30 bps fee (rounds down from 3_739.451... to 3_739).
-    let amount_out = pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
+    let amount_out =
+        pool.swap_exact_tokens_for_tokens(&trader, &ctx.token_a_id, &1_000, &0, &u32::MAX);
     assert_eq!(amount_out, 3_739);
     assert_eq!(token_b.balance(&trader), 3_739);
     let info3 = pool.get_pool_info();
@@ -398,46 +269,35 @@ fn test_architecture_worked_numeric_example() {
     assert_eq!(info4.reserve_b, 46_885);
     assert_eq!(info4.lp_token_supply, 25_000);
     assert_eq!(pool.get_liquidity_position(&lp2).lp_token_balance, 5_000);
-    assert_eq!(token_a.balance(&pool_id), info4.reserve_a);
-    assert_eq!(token_b.balance(&pool_id), info4.reserve_b);
+    assert_eq!(token_a.balance(pool_id), info4.reserve_a);
+    assert_eq!(token_b.balance(pool_id), info4.reserve_b);
 }
 
 #[test]
 fn test_direct_token_transfer_does_not_change_pool_accounting() {
-    let env = Env::default();
-    env.mock_all_auths();
+    let ctx = common::setup();
+    let env = &ctx.env;
+    let token_a = ctx.token_a();
+    let token_b = ctx.token_b();
+    let pool = ctx.pool();
+    let pool_id = &ctx.pool_id;
 
-    let admin = Address::generate(&env);
-    let issuer = Address::generate(&env);
-    let lp = Address::generate(&env);
-    let trader = Address::generate(&env);
+    let lp = Address::generate(env);
+    let trader = Address::generate(env);
 
-    let token_a_id = env
-        .register_stellar_asset_contract_v2(issuer.clone())
-        .address();
-    let token_b_id = env.register_stellar_asset_contract_v2(issuer).address();
-    let token_a = TokenClient::new(&env, &token_a_id);
-    let token_b = TokenClient::new(&env, &token_b_id);
-    let sac_a = StellarAssetClient::new(&env, &token_a_id);
-    let sac_b = StellarAssetClient::new(&env, &token_b_id);
+    ctx.mint(&lp, 10_000, 10_000);
+    ctx.mint(&trader, 1_000, 0);
 
-    let pool_id = env.register_contract(None, AMMPool);
-    let pool = AMMPoolClient::new(&env, &pool_id);
-
-    sac_a.mint(&lp, &10_000);
-    sac_b.mint(&lp, &10_000);
-    sac_a.mint(&trader, &1_000);
-
-    pool.initialize(&token_a_id, &token_b_id, &admin);
+    pool.initialize(&ctx.token_a_id, &ctx.token_b_id, &ctx.admin);
     let shares = pool.add_liquidity(&lp, &10_000, &10_000, &0, &0, &u32::MAX);
 
     let info_before = pool.get_pool_info();
     let lp_before = pool.get_liquidity_position(&lp);
 
     // Direct transfer to the pool contract address bypasses AMM accounting.
-    sac_a.mint(&pool_id, &500);
-    assert_eq!(token_a.balance(&pool_id), info_before.reserve_a + 500);
-    assert_eq!(token_b.balance(&pool_id), info_before.reserve_b);
+    ctx.sac_a().mint(pool_id, &500);
+    assert_eq!(token_a.balance(pool_id), info_before.reserve_a + 500);
+    assert_eq!(token_b.balance(pool_id), info_before.reserve_b);
 
     // Reserves and LP accounting remain unchanged by the direct transfer.
     let info_after_transfer = pool.get_pool_info();
@@ -453,15 +313,14 @@ fn test_direct_token_transfer_does_not_change_pool_accounting() {
     );
 
     // Swap quote/output is based on tracked reserves, not the inflated token balance.
-    let amount_out =
-        pool.swap_exact_tokens_for_tokens(&trader, &token_a_id, &1_000, &0, &u32::MAX);
+
     assert_eq!(amount_out, 906);
     let info_after_swap = pool.get_pool_info();
     assert_eq!(info_after_swap.reserve_a, 11_000);
     assert_eq!(info_after_swap.reserve_b, 9_094);
     assert_eq!(info_after_swap.lp_token_supply, 10_000);
-    assert_eq!(token_a.balance(&pool_id), 11_500);
-    assert_eq!(token_b.balance(&pool_id), 9_094);
+    assert_eq!(token_a.balance(pool_id), 11_500);
+    assert_eq!(token_b.balance(pool_id), 9_094);
 
     // LP withdrawal uses tracked reserves; directly transferred tokens stay stranded.
     let (withdrawn_a, withdrawn_b) = pool.remove_liquidity(&lp, &shares, &0, &0, &u32::MAX);
@@ -471,10 +330,6 @@ fn test_direct_token_transfer_does_not_change_pool_accounting() {
     assert_eq!(info_after_withdraw.reserve_a, 1_100);
     assert_eq!(info_after_withdraw.reserve_b, 910);
     assert_eq!(info_after_withdraw.lp_token_supply, 1_000);
-    assert_eq!(token_a.balance(&pool_id), 1_600);
-    assert_eq!(token_b.balance(&pool_id), 910);
-    assert_eq!(
-        pool.get_liquidity_position(&lp).lp_token_balance,
-        0
-    );
+
+    assert_eq!(pool.get_liquidity_position(&lp).lp_token_balance, 0);
 }

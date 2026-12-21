@@ -26,6 +26,13 @@ pub struct DepositQuote {
 }
 
 /// Ensures `amount` is strictly positive (`> 0`).
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::validate_positive_amount;
+/// assert_eq!(validate_positive_amount(5), Ok(()));
+/// ```
 pub fn validate_positive_amount(amount: i128) -> Result<(), ContractError> {
     if amount <= 0 {
         return Err(ContractError::InvalidAmount);
@@ -34,24 +41,52 @@ pub fn validate_positive_amount(amount: i128) -> Result<(), ContractError> {
 }
 
 /// Computes `left + right`, returning [`ContractError::ArithmeticOverflow`] on overflow.
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::checked_add;
+/// assert_eq!(checked_add(40, 2), Ok(42));
+/// ```
 pub fn checked_add(left: i128, right: i128) -> Result<i128, ContractError> {
     left.checked_add(right)
         .ok_or(ContractError::ArithmeticOverflow)
 }
 
 /// Computes `left - right`, returning [`ContractError::ArithmeticOverflow`] on underflow.
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::checked_sub;
+/// assert_eq!(checked_sub(10, 3), Ok(7));
+/// ```
 pub fn checked_sub(left: i128, right: i128) -> Result<i128, ContractError> {
     left.checked_sub(right)
         .ok_or(ContractError::ArithmeticOverflow)
 }
 
 /// Computes `left * right`, returning [`ContractError::ArithmeticOverflow`] on overflow.
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::checked_mul;
+/// assert_eq!(checked_mul(6, 7), Ok(42));
+/// ```
 pub fn checked_mul(left: i128, right: i128) -> Result<i128, ContractError> {
     left.checked_mul(right)
         .ok_or(ContractError::ArithmeticOverflow)
 }
 
 /// Computes `left / right`, rejecting zero divisors with [`ContractError::DivisionByZero`].
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::checked_div;
+/// assert_eq!(checked_div(17, 5), Ok(3));
+/// ```
 pub fn checked_div(left: i128, right: i128) -> Result<i128, ContractError> {
     if right == 0 {
         return Err(ContractError::DivisionByZero);
@@ -61,12 +96,23 @@ pub fn checked_div(left: i128, right: i128) -> Result<i128, ContractError> {
 }
 
 /// Computes `floor(sqrt(value))` for non-negative `i128` inputs without multiplication overflow.
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::integer_sqrt;
+/// assert_eq!(integer_sqrt(99), 9);
+/// ```
 pub fn integer_sqrt(value: i128) -> i128 {
     if value <= 0 {
         return 0;
     }
     let mut low = 1i128;
-    let mut high = value;
+    // `sqrt(value) < 2^ceil(bits/2)`, where `bits` is value's bit length. Starting the
+    // search from this bound instead of `value` itself roughly halves the number of
+    // iterations (e.g. ~64 instead of ~127 for `i128::MAX`) without changing the result.
+    let bits = i128::BITS - value.leading_zeros();
+    let mut high = 1i128 << bits.div_ceil(2);
     let mut result = 0i128;
     while low <= high {
         let mid = low + (high - low) / 2;
@@ -86,6 +132,26 @@ pub fn integer_sqrt(value: i128) -> i128 {
 /// rounds down so existing LPs are not diluted. For subsequent deposits, the
 /// reserve-matched input amount rounds up so the pool does not accept less than
 /// the proportional reserve value required for the chosen limiting token.
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::quote_deposit;
+/// use amm_pool::PoolInfo;
+/// use soroban_sdk::{testutils::Address as _, Address, Env};
+/// let env = Env::default();
+/// let pool = PoolInfo {
+///     token_a: Address::generate(&env),
+///     token_b: Address::generate(&env),
+///     reserve_a: 0,
+///     reserve_b: 0,
+///     total_liquidity: 0,
+///     lp_token_supply: 0,
+/// };
+/// let quote = quote_deposit(&pool, 4_000, 9_000).unwrap();
+/// assert_eq!(quote.new_lp_supply, 6_000);
+/// assert_eq!(quote.lp_tokens, 5_000); // 1,000 shares stay locked.
+/// ```
 pub fn quote_deposit(
     pool_info: &PoolInfo,
     amount_a: i128,
@@ -170,6 +236,13 @@ fn compute_optimal_amounts(
 ///
 /// Both payouts round down, favoring the pool and ensuring withdrawals never
 /// transfer more than the burned shares' proportional reserves.
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::quote_withdrawal;
+/// assert_eq!(quote_withdrawal(20_000, 40_000, 10_000, 500), Ok((1_000, 2_000)));
+/// ```
 pub fn quote_withdrawal(
     reserve_a: i128,
     reserve_b: i128,
@@ -199,6 +272,15 @@ pub fn quote_withdrawal(
 ///
 /// Formula:
 /// `amount_out = floor((output_reserve * amount_in * (10_000 - fee_rate)) / (input_reserve * 10_000 + amount_in * (10_000 - fee_rate)))`
+///
+/// # Examples
+///
+/// ```
+/// use amm_pool::math::quote_swap_output;
+/// use amm_pool::ContractError;
+/// assert_eq!(quote_swap_output(1_000_000, 1_000_000, 10_000, 30), Ok(9_871));
+/// assert_eq!(quote_swap_output(0, 1_000_000, 10_000, 30), Err(ContractError::InvalidReserve));
+/// ```
 pub fn quote_swap_output(
     input_reserve: i128,
     output_reserve: i128,

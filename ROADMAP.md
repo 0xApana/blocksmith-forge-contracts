@@ -18,7 +18,7 @@ Milestones reflect the current grant scope and the open work documented in
 - [ ] Run the scripts with a funded operator account and supported tokens.
 - [ ] Record deployed pool/token addresses, transaction hashes, and an
   interaction transcript in `deployments.json` and the README.
-- [ ] Confirm deployed-instance upgrade authority and document the result.
+- [ ] Confirm deployed-instance upgrade authority and document the result. See the [Testnet verification procedure](docs/UPGRADE_VERIFICATION.md).
 
 ## M3 — Independent review and operational confidence
 
