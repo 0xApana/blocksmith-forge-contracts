@@ -25,8 +25,7 @@ All mutation methods require authorization from the supplied actor/admin address
 ### `add_liquidity`
 
 ```text
-add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline) -> i128
-```
+
 
 Deposits up to `(amount_a, amount_b)` from `provider` into the pool and mints LP shares. Returns the number of LP shares minted.
 
