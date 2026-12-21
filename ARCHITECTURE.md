@@ -16,7 +16,8 @@ contracts/amm_pool/
 │   ├── events.rs     # Soroban event publishing helpers
 │   └── test.rs       # Unit, auth, event, TTL, and reentrancy tests
 └── tests/
-    └── integration.rs # Full lifecycle integration & randomized invariant tests
+    ├── integration.rs # Full lifecycle integration & randomized invariant tests
+    └── share_inflation.rs # Adversarial first-depositor share-inflation scenarios
 ```
 
 ## 2. State & Soroban Storage Layout
