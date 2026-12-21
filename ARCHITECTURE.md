@@ -22,17 +22,34 @@ contracts/amm_pool/
 
 ## 2. State & Soroban Storage Layout
 
-| Key (`PoolDataKey`) | Storage Tier | Value Type | TTL Policy |
-| --- | --- | --- | --- |
-| `PoolInfo` | `Instance` | `PoolInfo` | Extended on every state-mutating call (`threshold = 172_800`, `extend_to = 3_888_000`) |
-| `Admin` | `Instance` | `Address` | Shares instance TTL |
-| `FeeRate` | `Instance` | `u32` (bps) | Shares instance TTL |
-| `PendingAdmin` | `Instance` | `Address` | Shares instance TTL; removed when transfer is accepted |
-| `Paused` | `Instance` | `bool` | Shares instance TTL |
-| `LiquidityProvider(Address)` | `Persistent` | `LiquidityPosition` | Extended on write; entry pruned when `lp_token_balance == 0` |
-| `ReentrancyLock` | `Temporary` | `bool` | Set on entry, removed on exit of mutating external-call entrypoints |
+Storage keys are defined by `PoolDataKey` in `contracts/amm_pool/src/types.rs` and managed by `contracts/amm_pool/src/storage.rs`.
 
-Separating `LiquidityProvider(Address)` into `Persistent` storage ensures the contract's `Instance` entry remains constant-sized regardless of how many liquidity providers participate.
+| Key (`PoolDataKey`) | Storage Type | What It Holds | When Written | TTL Constants & Lifecycle |
+| --- | --- | --- | --- | --- |
+| `PoolInfo` | `Instance` | `PoolInfo` (`token_a`, `token_b`, `reserve_a`, `reserve_b`, `total_liquidity`, `lp_token_supply`) | `initialize`, `add_liquidity`, `remove_liquidity`, `swap_exact_tokens_for_tokens` | `INSTANCE_TTL_THRESHOLD` (~10 days) / `INSTANCE_TTL_EXTEND_TO` (~225 days); extended via `extend_instance_ttl` on every state-mutating call |
+| `LiquidityProvider(Address)` | `Persistent` | `LiquidityPosition` (`amount`, `lp_token_balance`) | `add_liquidity`, `remove_liquidity` (via `write_or_prune_position`) | `PERSISTENT_TTL_THRESHOLD` (~10 days) / `PERSISTENT_TTL_EXTEND_TO` (~225 days); extended on write via `extend_provider_ttl`, pruned when `lp_token_balance == 0` |
+| `Admin` | `Instance` | `Address` (current pool administrator) | `initialize`, `accept_admin` | Shares instance TTL (`INSTANCE_TTL_THRESHOLD` / `INSTANCE_TTL_EXTEND_TO`) |
+| `FeeRate` | `Instance` | `u32` (swap fee rate in basis points, `0..=1_000`, default `30`) | `initialize`, `set_fee_rate` | Shares instance TTL (`INSTANCE_TTL_THRESHOLD` / `INSTANCE_TTL_EXTEND_TO`) |
+| `PendingAdmin` | `Instance` | `Address` (proposed successor administrator) | `propose_admin` (removed in `accept_admin`) | Shares instance TTL (`INSTANCE_TTL_THRESHOLD` / `INSTANCE_TTL_EXTEND_TO`) |
+| `Paused` | `Instance` | `bool` (whether swaps and liquidity additions are paused; defaults to `false` if unset) | `pause`, `unpause` | Shares instance TTL (`INSTANCE_TTL_THRESHOLD` / `INSTANCE_TTL_EXTEND_TO`) |
+| `ReentrancyLock` | `Temporary` | `bool` (`true` while a mutating external-call entrypoint is active) | Set on entry (`enter_non_reentrant`) and removed on exit (`exit_non_reentrant`) of `add_liquidity`, `remove_liquidity`, and `swap_exact_tokens_for_tokens` | None (ephemeral per-invocation guard; explicitly removed before the call returns) |
+
+Separating `LiquidityProvider(Address)` into `Persistent` storage ensures the contract's `Instance` entry remains constant-sized regardless of how many liquidity providers participate. Read-only entrypoints (such as `get_pool_info`, `get_swap_quote`, `get_liquidity_position`, `get_admin`, `get_pending_admin`, `get_fee_rate`, and `get_paused`) do not write storage or extend TTLs.
+
+### TTL Parameters (`src/storage.rs`)
+
+Assuming Stellar's average ledger close time of **5 seconds per ledger** (`86_400` seconds/day = `17_280` ledgers/day), approximate durations are computed with:
+
+```text
+days = (ledgers * 5 seconds/ledger) / 86_400 seconds/day
+```
+
+| Constant | Value (ledgers) | Arithmetic (`ledgers * 5 / 86_400`) | Approximate Duration | Applies To |
+| --- | ---: | --- | ---: | --- |
+| `INSTANCE_TTL_THRESHOLD` | `172_800` | `172_800 * 5 / 86_400 = 864_000 / 86_400` | `10` days | Instance storage (`PoolInfo`, `Admin`, `FeeRate`, `PendingAdmin`, `Paused`) |
+| `INSTANCE_TTL_EXTEND_TO` | `3_888_000` | `3_888_000 * 5 / 86_400 = 19_440_000 / 86_400` | `225` days | Instance storage (`PoolInfo`, `Admin`, `FeeRate`, `PendingAdmin`, `Paused`) |
+| `PERSISTENT_TTL_THRESHOLD` | `172_800` | `172_800 * 5 / 86_400 = 864_000 / 86_400` | `10` days | Persistent storage (`LiquidityProvider(Address)`) |
+| `PERSISTENT_TTL_EXTEND_TO` | `3_888_000` | `3_888_000 * 5 / 86_400 = 19_440_000 / 86_400` | `225` days | Persistent storage (`LiquidityProvider(Address)`) |
 
 ## 3. Core AMM Mathematics (`src/math.rs`)
 

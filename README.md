@@ -31,7 +31,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for module layout, mathematical invariant
 
 ## Features
 
-- **Constant-Product Swaps**: `swap_exact_tokens_for_tokens` with a `0.30%` default fee (capped at `10.00%`), minimum output, and ledger deadline.
+- **Constant-Product Swaps**: `swap_exact_tokens_for_tokens` with a `0.30%` default fee (capped at `10.00%`), minimum output, and ledger deadline, plus read-only `get_swap_quote` for off-chain quoting without authorization or state changes.
 - **Ratio-Matched Deposits**: `add_liquidity` takes per-token minimums and a deadline; the first mint locks `MINIMUM_LIQUIDITY` (`1_000`) shares.
 - **Pro-Rata Withdrawals**: `remove_liquidity` takes per-token minimums and a deadline. Withdrawals remain available while paused.
 - **Admin controls**: Two-step admin transfer, capped fees, and a pause that blocks only swaps and deposits.

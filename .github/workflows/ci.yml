@@ -24,6 +24,13 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all -- --check
 
+  api-docs:
+    name: API Reference Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check-api-reference.py
+
   lint:
     name: Clippy
     runs-on: ubuntu-latest
