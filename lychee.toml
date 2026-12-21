@@ -1,0 +1,25 @@
+# Lychee link checker configuration
+# https://lychee.cli.rs/
+
+no_progress = true
+max_retries = 2
+retry_wait_time = 2
+timeout = 20
+
+# Accept standard success responses and rate-limit responses from external hosts
+accept = [200, 204, 206, 429]
+
+exclude_path = [
+  "target",
+  ".git",
+]
+
+exclude = [
+  # GitHub Pages generated HTML targets referenced from docs/index.md
+  "(^|/)API_REFERENCE\\.html$",
+  "(^|/)BENCHMARKS\\.html$",
+  # Local/placeholder URLs and email addresses
+  "^mailto:",
+  "^https?://localhost",
+  "^https?://127\\.0\\.0\\.1",
+]
