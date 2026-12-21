@@ -25,77 +25,97 @@ All mutation methods require authorization from the supplied actor/admin address
 ### `add_liquidity`
 
 ```text
-add_liquidity(provider, amount_a, amount_b, amount_a_min, amount_b_min, deadline)
-```
 
-## Validation Order (Error Precedence)
 
-When a call violates more than one check at once, the order below decides which
-`ContractError` is returned — earlier checks win. This is pinned here because a
-refactor that reorders checks changes which error integrators see for the same bad
-call, even though the call is rejected either way.
+Deposits up to `(amount_a, amount_b)` from `provider` into the pool and mints LP shares. Returns the number of LP shares minted.
 
-### `add_liquidity`
-
-1. `provider.require_auth()`
-2. `validate_positive_amount(amount_a)` → `InvalidAmount`
-3. `validate_positive_amount(amount_b)` → `InvalidAmount`
-4. `validate_minimum_amount(amount_a_min)` → `InvalidAmount` (negative minimum)
-5. `validate_minimum_amount(amount_b_min)` → `InvalidAmount` (negative minimum)
-6. `check_deadline` → `DeadlineExpired`
-7. pause check → `Paused`
-8. `enter_non_reentrant` → `Reentrancy`
-9. `read_pool_info` → `NotInitialized`
-10. `quote_deposit` → `InvalidReserve` / `InvalidPoolRatio` / `InsufficientLiquidity` / `ArithmeticOverflow`
-11. slippage check (`used_a < amount_a_min || used_b < amount_b_min`) → `SlippageExceeded`
-
-So an expired deadline on an uninitialized pool returns `DeadlineExpired`, not
-`NotInitialized`: the deadline check (step 6) runs before the pool-info read (step 9).
+- **Initial deposit**: both amounts are deposited in full; `MINIMUM_LIQUIDITY` (1,000) shares are permanently locked.
+- **Subsequent deposits**: the contract computes optimal matched amounts preserving the current reserve ratio and transfers only those matched amounts.
+- `amount_a_min` / `amount_b_min` are slippage guards on the matched amounts (must be ≥ 0).
+- `deadline` is an inclusive ledger sequence number; the transaction is rejected if `ledger > deadline`.
 
 ### `remove_liquidity`
 
-1. `provider.require_auth()`
-2. `validate_positive_amount(lp_token_amount)` → `InvalidAmount`
-3. `validate_minimum_amount(amount_a_min)` → `InvalidAmount`
-4. `validate_minimum_amount(amount_b_min)` → `InvalidAmount`
-5. `check_deadline` → `DeadlineExpired`
-6. `enter_non_reentrant` → `Reentrancy` (no pause check — withdrawals stay available while paused)
-7. `read_pool_info` → `NotInitialized`
-8. `read_position` → `NoLiquidityPosition`
-9. LP balance check → `InsufficientLpBalance`
-10. `quote_withdrawal` → `InvalidReserve` / `AmountOutTooSmall`
-11. slippage check → `SlippageExceeded`
+```text
+remove_liquidity(provider, lp_token_amount, amount_a_min, amount_b_min, deadline) -> (i128, i128)
+```
+
+Burns `lp_token_amount` LP shares from `provider` and returns proportional `(amount_a, amount_b)`.
+
+- Withdrawals are permitted even while the pool is paused.
+- `amount_a_min` / `amount_b_min` are slippage guards; `deadline` is an inclusive ledger sequence.
 
 ### `swap_exact_tokens_for_tokens`
 
-1. `trader.require_auth()`
-2. `validate_positive_amount(amount_in)` → `InvalidAmount`
-3. `amount_out_min < 0` → `InvalidAmount`
-4. `check_deadline` → `DeadlineExpired`
-5. pause check → `Paused`
-6. `enter_non_reentrant` → `Reentrancy`
-7. `read_pool_info` → `NotInitialized`
-8. `token_in` match → `InvalidToken`
-9. `quote_swap_output` → `InvalidReserve` / `InvalidAmount` / `InvalidOutput` / `ArithmeticOverflow`
-10. slippage check (`amount_out < amount_out_min`) → `SlippageExceeded`
+```text
+swap_exact_tokens_for_tokens(trader, token_in, amount_in, amount_out_min, deadline) -> i128
+```
 
-So a wrong `token_in` on a pool with bad slippage bounds returns `InvalidToken`
-(step 8), before the output is ever quoted (step 9).
+Swaps an exact `amount_in` of `token_in` for at least `amount_out_min` of the paired token. Returns the output amount.
 
-### `set_fee_rate`, `propose_admin`, `pause`/`unpause` (via `set_paused`)
+- Fees remain in the pool reserves, accruing to liquidity providers.
+- `amount_out_min` must be ≥ 0; `deadline` is an inclusive ledger sequence.
 
-1. `admin.require_auth()`
-2. `has_pool_info` → `NotInitialized`
-3. `require_admin` → `AdminNotSet` (no admin stored) / `NotAuthorized` (mismatch)
-4. `set_fee_rate` only: `fee_rate > MAX_FEE_BPS` → `InvalidFeeRate`
+### Read-only queries
 
-So a paused-pool call with the wrong admin returns `NotAuthorized`, since admin
-validation (step 3) runs before any fee-rate or pause-state check.
+- `get_pool_info()` — returns `PoolInfo` (token addresses, reserves, LP supply).
+- `get_liquidity_position(provider)` — returns `LiquidityPosition` (zero if no position).
+- `get_admin()` — returns the current admin address or `AdminNotSet`.
+- `get_fee_rate()` — returns the current fee in bps (default: 30).
+- `get_paused()` — returns `true` if the pool is paused.
 
-### `accept_admin`
+---
 
-1. `new_admin.require_auth()`
-2. `has_pool_info` → `NotInitialized`
-3. `read_pending_admin` → `PendingAdminNotSet`
-4. `pending_admin != new_admin` → `NotAuthorized`
+## Errors
 
+The numeric codes below are **stable public interface values**. Off-chain clients and indexers decode errors by number. These codes must not be reordered or renumbered without a semver-major release. The discriminant-stability test in `contracts/amm_pool/src/errors.rs` will catch any accidental change.
+
+| Code | Variant | Meaning |
+|------|---------|---------|
+| 1 | `AlreadyInitialized` | `initialize` was called on an already-initialized pool. |
+| 2 | `NotInitialized` | The pool has not been initialized yet; most entrypoints require initialization. |
+| 3 | `NotAuthorized` | The caller is not the configured admin (or pending admin for `accept_admin`). |
+| 4 | `AdminNotSet` | No administrator address is stored in instance storage. |
+| 5 | `InvalidFeeRate` | The supplied `fee_rate` exceeds `MAX_FEE_BPS` (1,000 = 10.00%). |
+| 6 | `InvalidAmount` | A token amount, LP amount, or minimum is ≤ 0 (or < 0 where 0 is disallowed). |
+| 7 | `InvalidTokenPair` | `token_a` and `token_b` must be distinct addresses. |
+| 8 | `InvalidToken` | The supplied `token_in` is not one of the pool's two tokens. |
+| 9 | `InsufficientLpBalance` | The provider holds fewer LP shares than the requested burn amount. |
+| 10 | `NoLiquidityPosition` | The provider has no active liquidity position in this pool. |
+| 11 | `SlippageExceeded` | A matched deposit amount or swap output is below the caller's minimum. |
+| 12 | `ArithmeticOverflow` | A checked `i128` operation overflowed or underflowed. |
+| 13 | `DivisionByZero` | A checked division attempted to divide by zero. |
+| 14 | `InvalidReserve` | Pool reserves are inconsistent or insufficient for the requested operation. |
+| 15 | `InvalidPoolRatio` | Deposit amounts are too small to match the pool ratio with positive tokens for both sides. |
+| 16 | `InsufficientLiquidity` | Computed LP shares or effective swap input is below the minimum threshold. |
+| 17 | `InvalidOutput` | The computed swap output is non-positive (micro-swap rounds to zero). |
+| 18 | `AmountOutTooSmall` | Burning LP shares would yield zero of at least one underlying token. |
+| 19 | `Reentrancy` | A reentrant call into the pool was detected during an external token transfer. |
+| 20 | `DeadlineExpired` | The current ledger sequence exceeds the supplied `deadline`. |
+| 21 | `Paused` | Liquidity additions and swaps are disabled while the pool is paused. |
+| 22 | `PendingAdminNotSet` | No pending administrator transfer has been proposed (`accept_admin` was called with nothing pending). |
+
+---
+
+## Two-Step Admin Transfer
+
+`propose_admin` and `accept_admin` implement a two-step ownership transfer to prevent accidental transfer to an uncontrolled address.
+
+1. The current admin calls `propose_admin(admin, new_admin)` to store `new_admin` as the pending admin.
+2. `new_admin` calls `accept_admin(new_admin)` to atomically become the admin and clear the pending slot.
+
+**Replacement behavior**: calling `propose_admin` again before `accept_admin` atomically replaces the pending proposal. The originally-proposed address is then locked out and cannot call `accept_admin` successfully.
+
+**Recovery/cancellation sequence**: proposing the current admin's own address as `new_admin` overwrites any stale pending proposal. The admin then calls `accept_admin` with its own address to confirm, leaving the admin key unchanged and the pending slot cleared. This is a safe recovery path. A dedicated `cancel_admin_transfer` entrypoint is not provided; see the design note in `contracts/amm_pool/src/test.rs` (`test_propose_self_as_recovery_cancellation_sequence`) for the rationale.
+
+---
+
+## Deadline Semantics
+
+The `deadline` parameter accepted by `add_liquidity`, `remove_liquidity`, and `swap_exact_tokens_for_tokens` is a **ledger sequence number**, not a wall-clock timestamp. Ledger sequence numbers increment by 1 per closed ledger; on Testnet a ledger closes approximately every 5–6 seconds, but this rate is not guaranteed.
+
+`check_deadline` in `lib.rs` uses the condition `ledger > deadline` to reject the transaction. Equality (`ledger == deadline`) is treated as valid — the call is accepted if the current sequence equals the deadline exactly.
+
+> **Ledger sequence ≠ wall-clock time.** A deadline of `current_sequence + 120` is approximately 10–12 minutes in the future on Testnet, but callers must not rely on a fixed conversion ratio. Use a small, near-term ledger number for time-sensitive operations and query the current sequence immediately before submitting.
+
+See the [README — Querying the current ledger sequence](../README.md#querying-the-current-ledger-sequence-for-deadlines) for a copyable CLI example.
